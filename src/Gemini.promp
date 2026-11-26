@@ -1,0 +1,42 @@
+Erstelle ein vollständiges C++-Projekt für das Raspberry Pi Pico SDK (Target: `pico2`, RP2350) zur Ansteuerung einer LED-Spielstandsanzeige auf einem Seengreat RP2350-MINI(ETH)-Board mit W5500-Ethernet-Controller und einem 32×16 WS2812B-LED-Panel (512 Pixel).
+
+### Hardware- & Panel-Spezifikationen
+- **Mikrocontroller:** RP2350 (Pico SDK, C++17, CMake/Ninja) mit W5500-Ethernet.
+- **LED-Panel:** 32 Spalten × 16 Zeilen = 512 WS2812B-LEDs, angesteuert über 
+**eine einzige Datenleitung** (`DIN`) per PIO (`ws2812.pio`, 800 kHz, GRB-Farbformat) sowie 5V und GND.
+- **Physische LED-Verdrahtung (`xyToIndex`):**
+  - Startpunkt (Index `0`) liegt **unten rechts** bei `(x = 31, y = 15)`.
+  - Die Verdrahtung verläuft **spaltenweise** in vertikaler Richtung (`col_from_right = 31 - x`, `row_from_bottom = 15 - y`).
+  - Bei aktiviertem `SERPENTINE_WIRING`: Gerade Spalten (von rechts gezählt, `col_from_right % 2 == 0`) 
+  laufen von unten nach oben (`y: 15 -> 0`), ungerade Spalten von oben nach unten (`y: 0 -> 15`).
+
+### Anzeige-Layout (32×16 Pixel)
+- **Ziffern-Design:** 7-Segment-Darstellung auf einem 5×7-Pixel-Raster (`5` Spalten breit, `7` Zeilen hoch; 
+waagerechte Segmente A, D, G je `3×1` Pixel; senkrechte Segmente B, C, E, F je `1×2` Pixel).
+- **Uhrzeit (`mm:ss`):** Oben mittig in den Zeilen `y = 0..6`:
+  - Zehner-Minute bei `x = 3`, Einer-Minute bei `x = 9`
+  - Doppelpunkt bei `x = 15` (Pixel bei `y = 2` und `y = 4`)
+  - Zehner-Sekunde bei `x = 17`, Einer-Sekunde bei `x = 23`
+  - Farbe: Grün im Normalbetrieb, Rot im Timeout-Modus.
+- **Spielstand:** Unten links und unten rechts in den Zeilen `y = 9..15` (Zeilen `y = 7..8` bleiben als Trennung frei):
+  - Linker Spielstand bei `x = 0`, rechter Spielstand bei `x = 27`, Farbe: Grün.
+  - Bei aktiver 2. Halbzeit (`second_half`) werden linker und rechter Spielstand auf der Anzeige vertauscht.
+- **Helligkeit:** Über eine feste Konstante `Config::BRIGHTNESS` (0..255) skaliert.
+
+### UDP-Protokoll (Port 5005)
+- **Transport:** Unicast- oder Broadcast-UDP-Pakete an Port `5005` über den W5500-Controller.
+- **Nutzdatenformat:** ASCII-Textzeile / Schlüssel-Wert-Telegramm (z. B. `KEY=VALUE` getrennt durch `;` oder `,`, optional mit `\r`/`\n` am Ende; 
+Groß-/Kleinschreibung tolerieren):
+  - `TIME=MM:SS` (z. B. `TIME=12:34`) -> setzt `minutes` (`0..99`) und `seconds` (`0..59`) sowie `valid = true`.
+  - `LEFT=<0..9>` oder `SCORE_L=<0..9>` -> linker Spielstand.
+  - `RIGHT=<0..9>` oder `SCORE_R=<0..9>` -> rechter Spielstand.
+  - `HALF=<1|2>` oder `SECOND_HALF=<0|1>` -> `2` bzw. `1` aktiviert den Seitenwechsel für die 2. Halbzeit (`second_half = true`), `1` bzw. `0` setzt `second_half = false`.
+  - `TIMEOUT=<0|1>` -> `1` färbt die Uhrzeit Rot (`timeout = true`), `0` Grün (`timeout = false`).
+  - `CLEAR` oder `VALID=0` -> setzt `valid = false` und löscht das Panel.
+- **Validierung & Fehlerbehandlung:** Ungültige Werte, leere Pakete oder fehlerhafte Formate verwerfen, 
+ohne den letzten gültigen Zustand zu zerstören; bei jedem gültigen Update die Matrix neu rendern.
+
+### Netzwerk & Ablauf
+- Empfang der UDP-Telegramme auf Port `5005` über den W5500-Ethernet-Chip und Überführung in einen `ScoreboardState`.
+- Beim Systemstart wird ein kurzer LED-Lauflichttest (`runStartupTest`) über alle 512 Pixel ausgeführt, 
+danach wird das Panel gelöscht und auf gültige Spielstandsdaten gewartet.
