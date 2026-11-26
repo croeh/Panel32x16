@@ -37,16 +37,6 @@ uint32_t LedMatrix::packGrb(RGB color) const {
 		   (static_cast<uint32_t>(b) << 8);
 }
 
-uint32_t LedMatrix::packGrb(RGB color) const {
-	uint8_t r = (static_cast<uint16_t>(color.r) * Config::BRIGHTNESS) >> 8;
-	uint8_t g = (static_cast<uint16_t>(color.g) * Config::BRIGHTNESS) >> 8;
-	uint8_t b = (static_cast<uint16_t>(color.b) * Config::BRIGHTNESS) >> 8;
-	// WS2812B erwartet GRB in den oberen 24 Bit eines 32-Bit-Wortes
-	return (static_cast<uint32_t>(g) << 24) |
-		   (static_cast<uint32_t>(r) << 16) |
-		   (static_cast<uint32_t>(b) << 8);
-}
-
 uint16_t LedMatrix::xyToIndex(uint8_t x, uint8_t y) const {
 	if (x >= Config::MATRIX_WIDTH || y >= Config::MATRIX_HEIGHT) {
 		return Config::NUM_LEDS;
@@ -190,6 +180,7 @@ void LedMatrix::renderScoreboard(const ScoreboardState& state) {
 
 	constexpr RGB COLOR_GREEN = {0, 255, 0};
 	constexpr RGB COLOR_RED   = {255, 0, 0};
+	constexpr RGB COLOR_WHITE = {255, 255, 255};
 
 	// --- 1. Uhrzeit mm:ss oben mittig (y = 0..6) ---
 	RGB time_color = state.timeout ? COLOR_RED : COLOR_GREEN;
@@ -201,7 +192,7 @@ void LedMatrix::renderScoreboard(const ScoreboardState& state) {
 
 	draw7SegDigit(3,  0, m_tens, time_color);
 	draw7SegDigit(9,  0, m_ones, time_color);
-	drawColon    (15, 0,         time_color);
+	drawColon    (15, 0,         COLOR_WHITE);
 	draw7SegDigit(17, 0, s_tens, time_color);
 	draw7SegDigit(23, 0, s_ones, time_color);
 
