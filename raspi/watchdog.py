@@ -1,0 +1,195 @@
+
+
+# Zusammenfassung der Funktionsweise:
+# - Startet beim Booten/Skriptstart einmalig /home/polo/Bedienpult.py (sofern RESET_PIN  nicht auf LOW liegt).
+# - Beim Booten der software wird unterschieden ob das Programm eine Simulation startet oder normal abläuft.
+# - Nutzt SIM_PIN (GPIO24, Pull-up, LOW = aktiv): Bei LOW wird mit "--sim /home/polo/simulation.json" gestartet,
+#   bei HIGH ohne "--sim".
+# - Liegt RESET_PIN (GPIO23, Pull-up) mindestens 2 Sekunden ununterbrochen auf LOW, werden der verwaltete
+#   Prozess und alle weiteren laufenden Instanzen von Bedienpult.py beendet; es bleibt gestoppt,
+#   solange RESET_PIN auf LOW bleibt (kurzes LOW unter 2 Sekunden wird ignoriert).
+# - Wechselt RESET_PIN danach wieder auf HIGH, wird Bedienpult1.py passend zum aktuellen SIM_PIN-Status
+#   neu gestartet.
+
+import os
+import signal
+import subprocess
+import threading
+import time
+from gpiozero import Button
+
+TARGET_SCRIPT = "/home/polo/Bedienpult1.py"
+SIM_FILE = "/home/polo/simulation.json"
+
+RESET_PIN = 23
+SIM_PIN = 24  # Simulations-GPIO mit internem Pull-up (LOW = Simulation aktiv)
+BOUNCE_TIME = 0.05
+HOLD_SECONDS = 2.0
+
+
+def build_target_cmd(sim_active: bool) -> list[str]:
+	if sim_active:
+		return ["/usr/bin/python3", TARGET_SCRIPT, "--sim", SIM_FILE]
+	return ["/usr/bin/python3", TARGET_SCRIPT]
+
+
+class ProcessSupervisor:
+	def __init__(self, sim_button: Button):
+		self.sim_button = sim_button
+		self.proc = None
+		self.lock = threading.Lock()
+		self.hold_timer: threading.Timer | None = None
+		# True = alle Instanzen wurden nach 2s LOW geschlossen; Neustart erfolgt erst bei HIGH
+		self.awaiting_high_for_restart = False
+
+	def is_sim_active(self) -> bool:
+		# Bei pull_up=True ist is_pressed True, wenn der Pin auf LOW (GND) liegt
+		return self.sim_button.is_pressed
+
+	def start(self):
+		if self.proc is not None and self.proc.poll() is None:
+			return
+		sim_active = self.is_sim_active()
+		cmd = build_target_cmd(sim_active)
+		modus = "SIMULATION" if sim_active else "NORMAL"
+		print(f"Starte Software ({modus}): {' '.join(cmd)}", flush=True)
+		self.proc = subprocess.Popen(cmd)
+
+	def stop_managed_proc(self):
+		if self.proc is None:
+			return
+		if self.proc.poll() is None:
+			print(f"Beende verwaltete Software (PID {self.proc.pid})...", flush=True)
+			self.proc.terminate()
+			try:
+				self.proc.wait(timeout=5)
+			except subprocess.TimeoutExpired:
+				print("Software reagiert nicht – erzwinge Beenden (SIGKILL).", flush=True)
+				self.proc.kill()
+				self.proc.wait()
+		self.proc = None
+
+	def stop_all_bedienpult(self):
+		"""Beendet den verwalteten Prozess sowie alle übrigen Instanzen von Bedienpult1.py."""
+		self.stop_managed_proc()
+
+		try:
+			result = subprocess.run(
+				["pgrep", "-f", TARGET_SCRIPT],
+				capture_output=True,
+				text=True,
+				check=False,
+			)
+			pids = [
+				int(line.strip())
+				for line in result.stdout.splitlines()
+				if line.strip().isdigit()
+			]
+		except Exception as exc:
+			print(f"Fehler beim Suchen weiterer Prozesse: {exc}", flush=True)
+			pids = []
+
+		own_pid = os.getpid()
+		other_pids = [pid for pid in pids if pid != own_pid]
+
+		if not other_pids:
+			return
+
+		print(f"Beende weitere Bedienpult-Prozesse: {other_pids}", flush=True)
+		for pid in other_pids:
+			try:
+				os.kill(pid, signal.SIGTERM)
+			except ProcessLookupError:
+				pass
+
+		time.sleep(1.0)
+
+		for pid in other_pids:
+			try:
+				os.kill(pid, 0)  # Prüfen, ob Prozess noch existiert
+				print(f"Prozess {pid} reagiert nicht – sende SIGKILL.", flush=True)
+				os.kill(pid, signal.SIGKILL)
+			except ProcessLookupError:
+				pass
+
+	def _on_hold_timeout(self):
+		with self.lock:
+			self.hold_timer = None
+			if self.awaiting_high_for_restart:
+				return
+			print(
+				f"GPIO{RESET_PIN} war {HOLD_SECONDS:.1f}s auf LOW – schließe alle Bedienpult-Programme.",
+				flush=True,
+			)
+			self.stop_all_bedienpult()
+			self.awaiting_high_for_restart = True
+			print(f"Warte darauf, dass GPIO{RESET_PIN} wieder auf HIGH wechselt...", flush=True)
+
+	def on_pin_low(self):
+		with self.lock:
+			if self.awaiting_high_for_restart:
+				return
+			if self.hold_timer is not None:
+				self.hold_timer.cancel()
+			print(
+				f"GPIO{RESET_PIN} auf LOW – starte {HOLD_SECONDS:.1f}s Timer zum Schließen...",
+				flush=True,
+			)
+			self.hold_timer = threading.Timer(HOLD_SECONDS, self._on_hold_timeout)
+			self.hold_timer.daemon = True
+			self.hold_timer.start()
+
+	def on_pin_high(self):
+		with self.lock:
+			if self.hold_timer is not None:
+				self.hold_timer.cancel()
+				self.hold_timer = None
+				print(
+					f"GPIO{RESET_PIN} vor Ablauf von {HOLD_SECONDS:.1f}s wieder auf HIGH – abgebrochen.",
+					flush=True,
+				)
+
+			if self.awaiting_high_for_restart:
+				self.awaiting_high_for_restart = False
+				print(
+					f"GPIO{RESET_PIN} wieder auf HIGH – starte Bedienpult entsprechend SIM-Pin neu.",
+					flush=True,
+				)
+				self.start()
+
+
+def main():
+	taster = Button(RESET_PIN, pull_up=True, bounce_time=BOUNCE_TIME)
+	sim_pin = Button(SIM_PIN, pull_up=True, bounce_time=BOUNCE_TIME)
+
+	supervisor = ProcessSupervisor(sim_pin)
+
+	if taster.is_pressed:
+		# Falls GPIO23 beim Booten bereits auf LOW liegt, nicht sofort starten,
+		# sondern erst wenn der Pin auf HIGH wechselt
+		supervisor.awaiting_high_for_restart = True
+		print(
+			f"Hinweis: GPIO{RESET_PIN} liegt beim Start auf LOW – warte auf HIGH zum Starten.",
+			flush=True,
+		)
+	else:
+		supervisor.start()
+
+	taster.when_pressed = supervisor.on_pin_low
+	taster.when_released = supervisor.on_pin_high
+
+	try:
+		while True:
+			time.sleep(0.5)
+	except KeyboardInterrupt:
+		print("\nSupervisor wird beendet...", flush=True)
+	finally:
+		if supervisor.hold_timer is not None:
+			supervisor.hold_timer.cancel()
+		supervisor.stop_all_bedienpult()
+		taster.close()
+		sim_pin.close()
+
+
+if __name__ == "__main__":
+	main()

@@ -3,6 +3,10 @@
 #include "pico/stdlib.h"
 #include <cstring>
 
+// Externe Variablen für Seven Segment Integration
+LedMatrix* global_matrix_ptr = nullptr;
+uint8_t current_brightness_level = 9;
+
 LedMatrix::LedMatrix(PIO pio, uint sm, uint data_pin)
 	: pio_(pio), sm_(sm), pin_(data_pin) {
 	std::memset(framebuffer_, 0, sizeof(framebuffer_));
@@ -27,6 +31,7 @@ uint8_t LedMatrix::getBrightness() const {
 	return brightness_;
 }
 
+// Grundsatzwert: Helligkeitsberechnung für 8-Bit-Farbwert
 uint32_t LedMatrix::packGrb(RGB color) const {
 	uint8_t r = (static_cast<uint16_t>(color.r) * brightness_) >> 8;
 	uint8_t g = (static_cast<uint16_t>(color.g) * brightness_) >> 8;
@@ -112,6 +117,7 @@ void LedMatrix::runStartupTest() {
 //   E . . . C   (y + 4)
 //   E . . . C   (y + 5)
 //   . D D D .   (y + 6)
+
 void LedMatrix::draw7SegDigit(uint8_t x, uint8_t y, uint8_t digit, RGB color) {
 	if (digit > 9) return;
 

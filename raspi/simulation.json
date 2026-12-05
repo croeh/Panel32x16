@@ -1,0 +1,21 @@
+{
+  "config": {
+	"game_duration": "2x3min",
+	"halftime_duration_sec": 30,
+	"simulation_speed": 10
+  },
+  "events": [
+	{ "time": "00:00", "action": "START" },
+	{ "time": "01:30", "action": "GOAL", "team": 2, "score": "0:1" },
+	{ "time": "01:40", "action": "GOAL", "team": 1, "score": "1:1" },
+	{ "time": "02:30", "action": "TIMEOUT", "duration_sim_sec": 32, "delay_next_action_sec": 10 },
+	{ "time": "02:30", "action": "PENALTY", "team": 1, "card": "yellow" },
+	{ "time": "02:50", "action": "PENALTY", "team": 2, "card": "green" },
+	{ "time": "03:20", "action": "GOAL", "team": 1, "score": "2:1" },
+	{ "time": "04:10", "action": "GOAL", "team": 2, "score": "2:2" },
+	{ "time": "05:00", "action": "GOAL", "team": 1, "score": "3:2" },
+	{ "time": "05:40", "action": "GOAL", "team": 2, "score": "3:3" },
+	{ "time": "06:20", "action": "GOAL", "team": 2, "score": "3:4" },
+	{ "time": "06:20", "action": "END_GAME" }
+  ]
+}
