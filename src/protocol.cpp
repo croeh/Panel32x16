@@ -26,8 +26,6 @@ uint8_t ProtocolParser::calcXorChecksum(const uint8_t* data, size_t start, size_
 
 bool ProtocolParser::parse(const uint8_t* data, size_t len, ScoreboardState& out_state) {
 	// 1. Länge prüfen
-	// Hinweis für Erweiterungen: Falls künftig längere Telegramme kommen,
-	// kann hier auf >= EXPECTED_LENGTH umgestellt werden.
 	if (len != EXPECTED_LENGTH) {
 		return false;
 	}
@@ -36,11 +34,11 @@ bool ProtocolParser::parse(const uint8_t* data, size_t len, ScoreboardState& out
 	if (std::memcmp(data, "ABABABABAB", 10) != 0) {
 		return false;
 	}
-	if (std::memcmp(data + 25, "CDCDCDCDCD", 10) != 0) {
+	if (std::memcmp(data + 39, "FFFFFFFF", 8) != 0) {
 		return false;
 	}
 
-	// Aufbaulayout (35 Byte gesamt):
+	// Aufbaulayout (43 Byte gesamt):
 	// [0..9]	"ABABABABAB" (10)
 	// [10]		aktiv (1)
 	// [11..12] mm (2)
@@ -49,19 +47,22 @@ bool ProtocolParser::parse(const uint8_t* data, size_t len, ScoreboardState& out
 	// [16]		halbzeit (1)
 	// [17..18] tore1 (2)
 	// [19..20] tore2 (2)
-	// [21]		strafzeit1 (1)
-	// [22]		strafzeit2 (1)
-	// [23..24] pruefsumme (2 Hex)
-	// [25..34] "CDCDCDCDCD" (10)
+	// [21]		penalty1_1 (1)    // Team 1 Hauptstrafe
+	// [22]		penalty1_2 (1)    // Team 1 Zusatzstrafe
+	// [23]		penalty2_1 (1)    // Team 2 Hauptstrafe
+	// [24]		penalty2_2 (1)    // Team 2 Zusatzstrafe
+	// [25]		LED_bright (1)    // LED-Helligkeit 0..9
+	// [26..27] pruefsumme (2 Hex)
+	// [28..37] "FFFFFFFF" (10)
 
-	// 3. XOR-Prüfsumme über die Nutzdaten [10..22] berechnen und mit [23..24] vergleichen
-	int hi = hexCharToInt(static_cast<char>(data[23]));
-	int lo = hexCharToInt(static_cast<char>(data[24]));
+	// 3. XOR-Prüfsumme über die Nutzdaten [10..25] berechnen und mit [26..27] vergleichen
+	int hi = hexCharToInt(static_cast<char>(data[26]));
+	int lo = hexCharToInt(static_cast<char>(data[27]));
 	if (hi < 0 || lo < 0) {
 		return false;
 	}
 	uint8_t received_checksum = static_cast<uint8_t>((hi << 4) | lo);
-	uint8_t computed_checksum = calcXorChecksum(data, 10, 23);
+	uint8_t computed_checksum = calcXorChecksum(data, 10, 26);
 
 	if (received_checksum != computed_checksum) {
 		return false;
@@ -85,9 +86,14 @@ bool ProtocolParser::parse(const uint8_t* data, size_t len, ScoreboardState& out
 	next.score_left	 = (t1 > 9) ? 9 : t1;
 	next.score_right = (t2 > 9) ? 9 : t2;
 
-	// Strafzeiten bereits mitparsen (werden aktuell nicht angezeigt, sind aber sofort verfügbar)
-	if (data[21] >= '0' && data[21] <= '9') next.penalty1 = data[21] - '0';
-	if (data[22] >= '0' && data[22] <= '9') next.penalty2 = data[22] - '0';
+	// Strafzeiten parsen (jeweils Haupt- und Zusatzstrafe für beide Teams)
+	if (data[21] >= '0' && data[21] <= '9') next.penalty1_1 = data[21] - '0';
+	if (data[22] >= '0' && data[22] <= '9') next.penalty1_2 = data[22] - '0';
+	if (data[23] >= '0' && data[23] <= '9') next.penalty2_1 = data[23] - '0';
+	if (data[24] >= '0' && data[24] <= '9') next.penalty2_2 = data[24] - '0';
+
+	// LED-Helligkeit direkt auslesen
+	next.extra_fields[0] = data[25]; // LED_bright
 
 	out_state = next;
 	return true;
