@@ -27,19 +27,22 @@ ScoreboardController (time_remaining, is_timeout, current_half, score_team1/2, p
 Ziel-IP (oder broadcast) und Port stehen unten in DEFAULT_HOST / DEFAULT_PORT.
 """
 
-
-
 import socket
+import sys
 import threading
 import time
 from dataclasses import dataclass
 
-#DEFAULT_HOST = "192.168.1.101"	 # IP des RP2350
+# DEFAULT_HOST = "192.168.1.101" # IP des RP2350
 DEFAULT_HOST = "192.168.1.255"   # Broadcast
 DEFAULT_PORT = 5005
 
 PREAMBLE = "ABABABABAB"
 POSTFIX = "FFFFFFFF"
+
+_BRIGHT_LOCK = threading.Lock()
+_GLOBAL_LED_BRIGHT = 9
+_ACTIVE_SENDER = None
 
 
 @dataclass
@@ -63,6 +66,23 @@ def _clamp(value, low, high):
 	return max(low, min(high, int(value)))
 
 
+def set_led_bright(level: int, log=print) -> int:
+	"""Setzt die LED-Helligkeit (0..9) threadsicher zur Laufzeit."""
+	global _GLOBAL_LED_BRIGHT
+	clamped = _clamp(level, 0, 9)
+	with _BRIGHT_LOCK:
+		_GLOBAL_LED_BRIGHT = clamped
+	if log:
+		log(f"[UDP] LED_bright auf {clamped} gesetzt")
+	return clamped
+
+
+def get_led_bright() -> int:
+	"""Liest die aktuell eingestellte LED-Helligkeit (0..9)."""
+	with _BRIGHT_LOCK:
+		return _GLOBAL_LED_BRIGHT
+
+
 def checksum(payload: str) -> int:
 	"""XOR ueber alle Nutzdaten-Bytes (ANNAHME - an die echte Definition anpassen)."""
 	value = 0
@@ -72,25 +92,23 @@ def checksum(payload: str) -> int:
 
 
 def build_frame(s: Snapshot) -> bytes:
+	bright = _clamp(s.led_bright, 0, 9)
 	payload = (
 		f"{int(bool(s.active))}"
 		f"{_clamp(s.minutes, 0, 99):02d}{_clamp(s.seconds, 0, 59):02d}"
 		f"{int(bool(s.timeout))}"
 		f"{int(bool(s.second_half))}"
 		f"{_clamp(s.goals1, 0, 19):02d}{_clamp(s.goals2, 0, 19):02d}"
-		f"{int(bool(s.penalty1_1))}{int(bool(s.penalty1_2))}{int(bool(s.penalty2_1))}{int(bool(s.penalty2_2))}{int(s.led_bright)}"
+		f"{int(bool(s.penalty1_1))}{int(bool(s.penalty1_2))}{int(bool(s.penalty2_1))}{int(bool(s.penalty2_2))}{bright}"
 	)
 	return f"{PREAMBLE}{payload}{checksum(payload):02X}{POSTFIX}".encode("ascii")
-
-
-
 
 
 class ScoreboardUdpSender(threading.Thread):
 	"""Sendet fortlaufend Telegramme. Fehler (Netz weg, Lesefehler) beenden den Thread nicht."""
 
 	def __init__(self, get_snapshot, host=DEFAULT_HOST, port=DEFAULT_PORT,
-				 start_gap=0.050, pause_gap=0.050, log=print):
+				 start_gap=0.050, pause_gap=0.050, log=print, led_bright=None):
 		super().__init__(name="ScoreboardUdpSender", daemon=True)
 		self._get_snapshot = get_snapshot
 		self._addr = (host, port)
@@ -99,11 +117,39 @@ class ScoreboardUdpSender(threading.Thread):
 		self._log = log
 		self._halt = threading.Event()
 		self._last_log = {}				 # Fehlertyp -> Zeitpunkt der letzten Meldung
+		if led_bright is not None:
+			set_led_bright(led_bright, log=None)
+
+	def set_led_bright(self, level: int) -> int:
+		return set_led_bright(level, log=self._log)
+
+	def get_led_bright(self) -> int:
+		return get_led_bright()
 
 	def stop(self, timeout=1.0):
 		self._halt.set()
 		if self.is_alive() and threading.current_thread() is not self:
 			self.join(timeout)
+
+	def stop_and_blank(self, repeats=5, gap=0.05):
+		"""Stoppt den Sender und schickt mehrere Telegramme mit aktiv=0, damit das Panel dunkel wird.
+		Mehrfach, weil UDP einzelne Pakete verlieren kann."""
+		self.stop()
+		frame = build_frame(Snapshot(active=False, led_bright=get_led_bright()))
+		sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+		try:
+			if self._addr[0].endswith(".255"):
+				sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+			for _ in range(repeats):
+				try:
+					sock.sendto(frame, self._addr)
+				except OSError as exc:
+					self._log(f"[UDP] Panel-Aus-Telegramm nicht gesendet: {exc}")
+					break
+				time.sleep(gap)
+		finally:
+			sock.close()
+		self._log("[UDP] Panel-LEDs ausgeschaltet (aktiv=0 gesendet).")
 
 	def _report(self, kind, message):
 		"""Fehler hoechstens alle 10 s melden, damit das Terminal nicht zugemuellt wird."""
@@ -121,7 +167,9 @@ class ScoreboardUdpSender(threading.Thread):
 				if self._halt.wait(self._start_gap):		  # "Start 50 ms"
 					break
 				try:
-					frame = build_frame(self._get_snapshot())
+					snap = self._get_snapshot()
+					snap.led_bright = get_led_bright()
+					frame = build_frame(snap)
 				except Exception as exc:					  # Lesefehler im Bedienpult-Code
 					self._report("snapshot", f"Spielstand nicht lesbar: {exc!r}")
 				else:
@@ -135,11 +183,59 @@ class ScoreboardUdpSender(threading.Thread):
 			sock.close()
 
 
+class _TerminalBrightListener(threading.Thread):
+	"""Liest Befehle wie 'LED_bright 5' oder 'LED_bright+5' aus dem Terminal. um so die Helligkeit regulieren zu können"""
+
+	def __init__(self, stop_event: threading.Event, log=print):
+		super().__init__(name="TerminalBrightListener", daemon=True)
+		self._stop_event = stop_event
+		self._log = log
+
+	def run(self):
+		if not sys.stdin or not sys.stdin.isatty():
+			return
+		self._log("[UDP] Terminal-Befehl aktiv: 'LED_bright <0..9>' oder 'LED_bright+<0..9>'")
+		while not self._stop_event.is_set():
+			try:
+				line = sys.stdin.readline()
+			except Exception:
+				break
+			if not line:  # EOF
+				break
+
+			cmd = line.strip()
+			if not cmd:
+				continue
+
+			lower = cmd.lower()
+			prefix = "led_bright"
+
+			try:
+				if lower.startswith(prefix):
+					rest = cmd[len(prefix):].strip()
+					if rest.startswith("+"):
+						rest = rest[1:].strip()
+					if rest.isdigit():
+						level = int(rest)
+						if 0 <= level <= 9:
+							set_led_bright(level, log=self._log)
+						else:
+							self._log("[UDP] Bitte Wert zwischen 0 und 9 angeben.")
+					else:
+						self._log("[UDP] Format: LED_bright 5 oder LED_bright+5 (0..9)")
+				elif lower in ("led_bright?", "status"):
+					self._log(f"[UDP] Aktuelles LED_bright: {get_led_bright()}")
+				else:
+					self._log("[UDP] Unbekannter Befehl. Nutze: LED_bright <0..9> oder LED_bright+<0..9>")
+			except ValueError:
+				self._log("[UDP] Ungueltiger Zahlenwert. Nutze: LED_bright <0..9>")
+
+
 def snapshot_from_controller(controller) -> Snapshot:
 	"""Liest den Spielstand aus dem ScoreboardController (nur lesend, nichts wird veraendert)."""
 	remaining = int(controller.time_remaining)		# nur einmal lesen, damit mm und ss zusammenpassen
 	return Snapshot(
-		active=True,					# Anzeige immer aktiv
+		active=bool(getattr(controller, "leds_enabled", True)),	# False = Panel-LEDs aus
 		minutes=remaining // 60,
 		seconds=remaining % 60,
 		timeout=bool(controller.is_timeout),
@@ -150,13 +246,24 @@ def snapshot_from_controller(controller) -> Snapshot:
 		penalty1_2=0,
 		penalty2_1=0,
 		penalty2_2=0,
-		led_bright=9,
+		led_bright=get_led_bright(),
 	)
 
 
-def start_for_controller(controller, host=DEFAULT_HOST, port=DEFAULT_PORT):
+def start_for_controller(controller, host=DEFAULT_HOST, port=DEFAULT_PORT, enable_terminal=True):
 	"""Startet den Sender-Thread fuer einen ScoreboardController und gibt den Thread zurueck."""
-	sender = ScoreboardUdpSender(lambda: snapshot_from_controller(controller), host=host, port=port)
+	global _ACTIVE_SENDER
+	sender = ScoreboardUdpSender(
+		lambda: snapshot_from_controller(controller),
+		host=host,
+		port=port,
+	)
+	_ACTIVE_SENDER = sender
 	sender.start()
-	print ("UDP wird gestartet")
+	print("UDP wird gestartet")
+
+	if enable_terminal:
+		listener = _TerminalBrightListener(sender._halt)
+		listener.start()
+
 	return sender

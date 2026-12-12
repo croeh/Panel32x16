@@ -11,9 +11,15 @@ ILI9341 Display
 
 import time
 import datetime
+import signal
 from smbus2 import SMBus
 import RPi.GPIO as GPIO
 import argparse
+
+# --- GPIO-Belegung (BCM) ---
+LED_PANEL_OFF_PIN = 22       # Schalter gegen GND: LOW = alle WS2812 LEDs am Panel aus (interner Pull-up)
+BACKLIGHT_PIN = 18           # ILI9341 Hintergrundbeleuchtung
+BACKLIGHT_ACTIVE_LOW = False # False = HIGH schaltet das Backlight ein (wie in ili941_test.py)
 
 # luma.lcd imports für das ILI9341 Display
 from luma.core.interface.serial import spi
@@ -100,6 +106,7 @@ class ScoreboardController:
 		self.is_timeout = False
 		self.current_half = 1
 		self.game_state_mode = 1  # Stufe 1-5 (Spielablauf-Schalter)
+		self.leds_enabled = True  # False = Panel-LEDs aus (aktiv-Byte im UDP-Telegramm = 0)
 
 		# Strafzeiten in Sekunden
 		self.penalty_team1_1 = 0
@@ -213,7 +220,9 @@ class DisplayManager:
 		self.device = None
 		try:
 			self.serial = spi(port=0, device=0, gpio_DC=25, gpio_RST=27)
-			self.device = ili9341(self.serial, width=320, height=240, rotate=0)
+			self.device = ili9341(self.serial, width=320, height=240, rotate=0,
+								  gpio_LIGHT=BACKLIGHT_PIN, active_low=BACKLIGHT_ACTIVE_LOW)
+			self.device.backlight(True)
 
 			try:
 				self.font_small = ImageFont.truetype("DejaVuSans-Bold.ttf", 12)
@@ -227,6 +236,19 @@ class DisplayManager:
 			print("ILI9341 Display erfolgreich initialisiert.")
 		except Exception as e:
 			print(f"Hinweis: Display konnte nicht initialisiert werden (evtl. Simulation): {e}")
+
+	def shutdown(self):
+		"""Schaltet Backlight und Display aus (Display OFF + Sleep In)."""
+		if not self.device:
+			return
+		try:
+			self.device.backlight(False)
+			self.device.hide()			# ILI9341 DISPOFF (0x28)
+			self.device.command(0x10)	# ILI9341 SLPIN - Controller in den Schlafmodus
+			self.device.persist = True	# luma soll beim Beenden nichts mehr ans Display senden
+			print("ILI9341 Display und Backlight ausgeschaltet.")
+		except Exception as e:
+			print(f"Fehler beim Ausschalten des Displays: {e}")
 
 	def render(self, controller: ScoreboardController):
 		"""Zeichnet die Darstellung auf das Display."""
@@ -338,10 +360,16 @@ def main(sim_file=None):
 		sim = SimulationRunner(sim_file, controller)
 		sim.start()
 
-	start_for_controller(controller)  # UDP-Daten ans Panel (läuft auch in der Simulation)
+	udp_sender = start_for_controller(controller)  # UDP-Daten ans Panel (läuft auch in der Simulation)
 
 	GPIO.setmode(GPIO.BCM)
 	GPIO.setup(17, GPIO.IN, pull_up_down=GPIO.PUD_UP)
+	GPIO.setup(LED_PANEL_OFF_PIN, GPIO.IN, pull_up_down=GPIO.PUD_UP)
+
+	# watchdog.py beendet das Programm per SIGTERM -> wie Strg+C behandeln, damit finally läuft
+	def _on_sigterm(signum, frame):
+		raise SystemExit(0)
+	signal.signal(signal.SIGTERM, _on_sigterm)
 
 	last_port_state = mcp.read_port_a(0)
 
@@ -349,6 +377,12 @@ def main(sim_file=None):
 		while True:
 			# 1. Spiellogik aktualisieren
 			controller.update()
+
+			# 1b. LED-Schalter: LOW = alle LEDs am Panel aus
+			leds_on = GPIO.input(LED_PANEL_OFF_PIN) == GPIO.HIGH
+			if leds_on != controller.leds_enabled:
+				controller.leds_enabled = leds_on
+				print(f"[LOG] Panel-LEDs {'eingeschaltet' if leds_on else 'ausgeschaltet'} (GPIO{LED_PANEL_OFF_PIN}).")
 
 			# 2. Simulation einen Schritt weiterschalten (statt echter Taster)
 			if sim is not None:
@@ -374,6 +408,8 @@ def main(sim_file=None):
 	except KeyboardInterrupt:
 		print("\nProgramm durch Benutzer beendet.")
 	finally:
+		udp_sender.stop_and_blank()  # Panel-LEDs (Matrix + 7-Segment) ausschalten
+		display.shutdown()
 		GPIO.cleanup()
 		print("GPIOs freigegeben.")
 

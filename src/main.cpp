@@ -81,6 +81,14 @@ int main() {
             if (ProtocolParser::parse(rx_buffer, len, new_state)) {
                 current_state = new_state;
 
+                // --- aktiv = 0: alle WS2812 LEDs (Matrix + 7-Segment) ausschalten ---
+                if (!current_state.aktiv) {
+                    matrix.clear();
+                    matrix.show();
+                    SiebenSeg_clearDisplay();
+                    continue;
+                }
+
                 // --- Render Score Board auf Matrix ---
                 matrix.renderScoreboard(current_state);
 

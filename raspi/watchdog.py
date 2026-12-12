@@ -10,12 +10,15 @@
 #   solange RESET_PIN auf LOW bleibt (kurzes LOW unter 2 Sekunden wird ignoriert).
 # - Wechselt RESET_PIN danach wieder auf HIGH, wird Bedienpult1.py passend zum aktuellen SIM_PIN-Status
 #   neu gestartet.
+# - Im Schlafzustand (RESET_PIN LOW) ist das ILI9341 aus: Bedienpult1.py schaltet beim Beenden
+#   Display + Backlight ab, danach hält der Watchdog das Backlight (GPIO18) auf AUS.
 
 import os
 import signal
 import subprocess
 import threading
 import time
+import lgpio
 from gpiozero import Button
 
 TARGET_SCRIPT = "/home/polo/Bedienpult1.py"
@@ -25,6 +28,12 @@ RESET_PIN = 23
 SIM_PIN = 24  # Simulations-GPIO mit internem Pull-up (LOW = Simulation aktiv)
 BOUNCE_TIME = 0.05
 HOLD_SECONDS = 2.0
+
+# ILI9341 Backlight: wird im Schlafzustand vom Watchdog aktiv auf AUS gehalten,
+# da der Pin nach dem Beenden von Bedienpult1.py sonst offen (floatend) ist.
+BACKLIGHT_PIN = 18
+BACKLIGHT_ACTIVE_HIGH = True  # True = HIGH schaltet das Backlight ein
+GPIOCHIP = 0                  # Pi Zero W: alle GPIOs liegen auf /dev/gpiochip0
 
 
 def build_target_cmd(sim_active: bool) -> list[str]:
@@ -41,6 +50,38 @@ class ProcessSupervisor:
 		self.hold_timer: threading.Timer | None = None
 		# True = alle Instanzen wurden nach 2s LOW geschlossen; Neustart erfolgt erst bei HIGH
 		self.awaiting_high_for_restart = False
+		self.backlight_handle: int | None = None  # lgpio-Handle, solange der Watchdog GPIO18 hält
+
+	def hold_backlight_off(self):
+		"""Backlight im Schlafzustand aktiv ausschalten (Pin gehört dann dem Watchdog).
+		Bewusst lgpio direkt statt gpiozero: gpiozero gibt einen Pin beim close() nicht frei,
+		sondern behält ihn als Eingang reserviert - dann kann Bedienpult1.py ihn nicht mehr nutzen."""
+		if self.backlight_handle is not None:
+			return
+		off_level = 0 if BACKLIGHT_ACTIVE_HIGH else 1
+		try:
+			handle = lgpio.gpiochip_open(GPIOCHIP)
+			try:
+				lgpio.gpio_claim_output(handle, BACKLIGHT_PIN, off_level)
+			except Exception:
+				lgpio.gpiochip_close(handle)
+				raise
+			self.backlight_handle = handle
+			print(f"Display-Backlight (GPIO{BACKLIGHT_PIN}) ausgeschaltet.", flush=True)
+		except Exception as exc:
+			print(f"Backlight konnte nicht ausgeschaltet werden: {exc}", flush=True)
+
+	def release_backlight(self):
+		"""Backlight-Pin vollständig freigeben, damit Bedienpult1.py ihn wieder ansteuern kann."""
+		if self.backlight_handle is None:
+			return
+		try:
+			lgpio.gpio_free(self.backlight_handle, BACKLIGHT_PIN)
+		except Exception as exc:
+			print(f"Backlight-Pin konnte nicht freigegeben werden: {exc}", flush=True)
+		finally:
+			lgpio.gpiochip_close(self.backlight_handle)
+			self.backlight_handle = None
 
 	def is_sim_active(self) -> bool:
 		# Bei pull_up=True ist is_pressed True, wenn der Pin auf LOW (GND) liegt
@@ -52,6 +93,7 @@ class ProcessSupervisor:
 		sim_active = self.is_sim_active()
 		cmd = build_target_cmd(sim_active)
 		modus = "SIMULATION" if sim_active else "NORMAL"
+		self.release_backlight()
 		print(f"Starte Software ({modus}): {' '.join(cmd)}", flush=True)
 		self.proc = subprocess.Popen(cmd)
 
@@ -122,6 +164,7 @@ class ProcessSupervisor:
 				flush=True,
 			)
 			self.stop_all_bedienpult()
+			self.hold_backlight_off()
 			self.awaiting_high_for_restart = True
 			print(f"Warte darauf, dass GPIO{RESET_PIN} wieder auf HIGH wechselt...", flush=True)
 
@@ -168,6 +211,7 @@ def main():
 		# Falls GPIO23 beim Booten bereits auf LOW liegt, nicht sofort starten,
 		# sondern erst wenn der Pin auf HIGH wechselt
 		supervisor.awaiting_high_for_restart = True
+		supervisor.hold_backlight_off()
 		print(
 			f"Hinweis: GPIO{RESET_PIN} liegt beim Start auf LOW – warte auf HIGH zum Starten.",
 			flush=True,
@@ -187,6 +231,7 @@ def main():
 		if supervisor.hold_timer is not None:
 			supervisor.hold_timer.cancel()
 		supervisor.stop_all_bedienpult()
+		supervisor.release_backlight()
 		taster.close()
 		sim_pin.close()
 
