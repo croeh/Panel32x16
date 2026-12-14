@@ -3,7 +3,8 @@ from gpiozero import RotaryEncoder, Button
 
 # GPIO-Pins definieren (Broadcom / BCM Nummerierung)
 # CLK an GPIO 15, DT an GPIO 14
-encoder = RotaryEncoder(15, 14, bounce_time=0.005)
+# a/b getauscht (14, 15), damit Rechtsdrehen hochzählt
+encoder = RotaryEncoder(14, 15, bounce_time=0.005)
 
 # Taster (SW) an GPIO 13
 switch = Button(13)

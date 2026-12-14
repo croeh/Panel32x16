@@ -130,10 +130,10 @@ void LedMatrix::runStartupTest() {
 //   . D D D .   (y + 6)
 
 void LedMatrix::draw7SegDigit(uint8_t x, uint8_t y, uint8_t digit, RGB color) {
-	if (digit > 9) return;
+	if (digit > DIGIT_DASH) return;
 
 	// Bitmaske: Bit 0=A, 1=B, 2=C, 3=D, 4=E, 5=F, 6=G
-	static constexpr uint8_t SEG_LUT[10] = {
+	static constexpr uint8_t SEG_LUT[11] = {
 		0b0111111, // 0
 		0b0000110, // 1
 		0b1011011, // 2
@@ -143,7 +143,8 @@ void LedMatrix::draw7SegDigit(uint8_t x, uint8_t y, uint8_t digit, RGB color) {
 		0b1111101, // 6
 		0b0000111, // 7
 		0b1111111, // 8
-		0b1101111  // 9
+		0b1101111, // 9
+		0b1000000  // 10 = "-" (DIGIT_DASH)
 	};
 
 	uint8_t mask = SEG_LUT[digit];
@@ -199,13 +200,18 @@ void LedMatrix::renderScoreboard(const ScoreboardState& state) {
 	constexpr RGB COLOR_RED   = {255, 0, 0};
 	constexpr RGB COLOR_WHITE = {255, 255, 255};
 
+	// Phase 1 (Vorbereitung) und 3 (Halbzeitpause): Uhr als "--:--"
+	const bool no_time   = (state.phase == 1 || state.phase == 3);
+	// Phase 1: auch keine Tore, überall "-"
+	const bool no_scores = (state.phase == 1);
+
 	// --- 1. Uhrzeit mm:ss oben mittig (y = 0..6) ---
 	RGB time_color = state.timeout ? COLOR_RED : COLOR_GREEN;
 
-	uint8_t m_tens = (state.minutes / 10) % 10;
-	uint8_t m_ones = state.minutes % 10;
-	uint8_t s_tens = (state.seconds / 10) % 10;
-	uint8_t s_ones = state.seconds % 10;
+	uint8_t m_tens = no_time ? DIGIT_DASH : (state.minutes / 10) % 10;
+	uint8_t m_ones = no_time ? DIGIT_DASH : state.minutes % 10;
+	uint8_t s_tens = no_time ? DIGIT_DASH : (state.seconds / 10) % 10;
+	uint8_t s_ones = no_time ? DIGIT_DASH : state.seconds % 10;
 
 	draw7SegDigit(3,  0, m_tens, time_color);
 	draw7SegDigit(9,  0, m_ones, time_color);
@@ -216,6 +222,10 @@ void LedMatrix::renderScoreboard(const ScoreboardState& state) {
 	// --- 2. Spielstand unten links & unten rechts in Grün (y = 9..15) ---
 	uint8_t left_score  = state.second_half ? state.score_right : state.score_left;
 	uint8_t right_score = state.second_half ? state.score_left  : state.score_right;
+	if (no_scores) {
+		left_score  = DIGIT_DASH;
+		right_score = DIGIT_DASH;
+	}
 
 	draw7SegDigit(0,  9, left_score,  COLOR_GREEN);
 	draw7SegDigit(27, 9, right_score, COLOR_GREEN);

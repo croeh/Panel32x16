@@ -11,15 +11,49 @@ ILI9341 Display
 
 import time
 import datetime
+import json
+import os
 import signal
+import threading
 from smbus2 import SMBus
 import RPi.GPIO as GPIO
+from gpiozero import RotaryEncoder, Button
 import argparse
 
 # --- GPIO-Belegung (BCM) ---
 LED_PANEL_OFF_PIN = 22       # Schalter gegen GND: LOW = alle WS2812 LEDs am Panel aus (interner Pull-up)
 BACKLIGHT_PIN = 18           # ILI9341 Hintergrundbeleuchtung
 BACKLIGHT_ACTIVE_LOW = False # False = HIGH schaltet das Backlight ein (wie in ili941_test.py)
+
+# --- Drehgeber für die Spielphase (siehe incrementalgeber.py) ---
+ENCODER_PIN_A = 14           # a/b getauscht (14, 15), damit Rechtsdrehen vorwärts zählt
+ENCODER_PIN_B = 15
+ENCODER_BUTTON_PIN = 13      # Taster im Drehregler (gegen GND, interner Pull-up): bestätigt Rückfragen
+ENCODER_STEPS_PER_PHASE = 3  # Rastungen je Phase (Phase 1..5 = Position 0..14)
+
+# --- Seitentausch der Toranzeige ---
+#   "manual": in der Halbzeitpause auf der mittleren Rastung fragt das Display, ein Druck tauscht
+#   "auto"  : ab der Halbzeitpause automatisch getauscht
+SIDE_SWAP_MODE = "manual"
+
+RESET_CONFIRM_TIMEOUT_SEC = 10  # Rückfrage "Spiel zurücksetzen?" verfällt nach dieser Zeit
+
+# --- Phasen-LEDs (sternförmig um den Drehgeber) an einem zweiten MCP23017 ---
+PHASE_LED_EXPANDER_ADDR = 0x26  # Port B Bit 0..4 = Phase 1..5; fehlt der Expander, läuft alles ohne LEDs
+
+# --- Spielzustand im RAM (/dev/shm = tmpfs): überlebt Neustart der Software, nicht des Pi ---
+STATE_FILE = "/dev/shm/kanupolo_state.json"
+
+# --- Spielphasen ---
+PHASE_PREP, PHASE_FIRST_HALF, PHASE_BREAK, PHASE_SECOND_HALF, PHASE_END = 1, 2, 3, 4, 5
+PHASE_NAMES = {
+	PHASE_PREP: "Vorbereitung",
+	PHASE_FIRST_HALF: "1. Halbzeit",
+	PHASE_BREAK: "Halbzeitpause",
+	PHASE_SECOND_HALF: "2. Halbzeit",
+	PHASE_END: "Spielende",
+}
+GAME_PHASES = (PHASE_FIRST_HALF, PHASE_SECOND_HALF)  # nur hier wirken Start/Stop, Tore, Timeout, Strafen
 
 # luma.lcd imports für das ILI9341 Display
 from luma.core.interface.serial import spi
@@ -94,6 +128,172 @@ class MCP23017Controller:
 			print(f"Fehler beim Schreiben auf Port B: {e}")
 
 
+class PhaseLeds:
+	"""5 Phasen-LEDs an Port B eines zweiten MCP23017 (Bit 0..4 = Phase 1..5).
+	Ist der Expander nicht vorhanden, wird das einmal gemeldet und danach nichts mehr versucht."""
+
+	def __init__(self, address=PHASE_LED_EXPANDER_ADDR, bus_id=1):
+		self.address = address
+		self.bus = None
+		self._last = None
+		try:
+			bus = SMBus(bus_id)
+			bus.write_byte_data(address, MCP23017Controller.IODIRB, 0x00)  # Port B = Ausgänge
+			bus.write_byte_data(address, MCP23017Controller.OLATB, 0x00)   # alle LEDs aus
+			self.bus = bus
+			print(f"Phasen-LED-Expander 0x{address:02X} initialisiert.")
+		except Exception as e:
+			print(f"Hinweis: Phasen-LED-Expander 0x{address:02X} nicht gefunden – Phase nur auf dem Display ({e}).")
+
+	def show(self, phase: int):
+		"""Schaltet die LED der Phase ein (0 = alle aus). Schreibt nur bei Änderung."""
+		if self.bus is None:
+			return
+		value = (1 << (phase - 1)) if 1 <= phase <= 5 else 0
+		if value == self._last:
+			return
+		try:
+			self.bus.write_byte_data(self.address, MCP23017Controller.OLATB, value)
+			self._last = value
+		except Exception as e:
+			print(f"Fehler beim Schalten der Phasen-LEDs, LEDs deaktiviert: {e}")
+			self.bus = None
+
+
+class PhaseEncoder:
+	"""Drehgeber mit Taster. Zählt Rastungen und Tastendrücke (gpiozero ruft aus eigenem Thread)."""
+
+	def __init__(self):
+		self.device = None
+		self.button = None
+		self._lock = threading.Lock()
+		self._pending = 0      # noch nicht abgeholte Rastungen (+ rechts, - links)
+		self._presses = 0      # noch nicht abgeholte Tastendrücke
+		try:
+			self.device = RotaryEncoder(ENCODER_PIN_A, ENCODER_PIN_B, bounce_time=0.005)
+			self.device.when_rotated_clockwise = lambda: self._add(1)
+			self.device.when_rotated_counter_clockwise = lambda: self._add(-1)
+			print(f"Drehgeber an GPIO{ENCODER_PIN_A}/{ENCODER_PIN_B} initialisiert.")
+		except Exception as e:
+			print(f"Hinweis: Drehgeber konnte nicht initialisiert werden: {e}")
+		try:
+			self.button = Button(ENCODER_BUTTON_PIN, pull_up=True, bounce_time=0.05)
+			self.button.when_pressed = self._press
+		except Exception as e:
+			print(f"Hinweis: Drehregler-Taster (GPIO{ENCODER_BUTTON_PIN}) nicht verfügbar: {e}")
+
+	def _add(self, step: int):
+		with self._lock:
+			self._pending += step
+
+	def _press(self):
+		with self._lock:
+			self._presses += 1
+
+	def take(self) -> tuple[int, bool]:
+		"""Liefert (Rastungen seit dem letzten Aufruf, wurde gedrückt?)."""
+		with self._lock:
+			steps, self._pending = self._pending, 0
+			pressed, self._presses = self._presses > 0, 0
+		return steps, pressed
+
+	def close(self):
+		for dev in (self.device, self.button):
+			if dev is not None:
+				dev.close()
+		self.device = self.button = None
+
+
+class PhaseSelector:
+	"""Übersetzt die Drehgeber-Position in Spielphasen und verwaltet die Rückfragen.
+	Position 0..14, je ENCODER_STEPS_PER_PHASE Rastungen eine Phase:
+	  Phase:   1       2       3       4        5
+	  Pos.:  0 1 2   3 4 5   6 7 8   9 10 11  12 13 14
+	                           ^ Mitte Halbzeitpause: Frage "Toranzeige tauschen?" (SIDE_SWAP_MODE manual)
+	Zurück auf Phase 1 fragt "Spiel zurücksetzen?", wenn es etwas zu verlieren gibt."""
+
+	def __init__(self, controller):
+		self.c = controller
+		self.pos = self._phase_start(controller.phase)
+		self._known_phase = controller.phase
+		self.reset_prompt_until = None   # Zeitpunkt, bis zu dem die Rückfrage gilt (None = keine)
+		self.blocked = False             # True = gedreht, obwohl gesperrt (Uhr läuft)
+
+	@staticmethod
+	def _phase_start(phase: int) -> int:
+		return (phase - 1) * ENCODER_STEPS_PER_PHASE
+
+	@staticmethod
+	def _phase_of(pos: int) -> int:
+		return pos // ENCODER_STEPS_PER_PHASE + 1
+
+	def swap_prompt_active(self) -> bool:
+		return (SIDE_SWAP_MODE == "manual" and self.c.phase == PHASE_BREAK
+				and not self.c.game_finished       # nach Spielende (Phase 5 erreicht) keine Frage mehr
+				and self.reset_prompt_until is None
+				and self.pos == self._phase_start(PHASE_BREAK) + 1)
+
+	def _cancel_reset(self, reason: str):
+		self.reset_prompt_until = None
+		print(f"[LOG] Zurücksetzen abgebrochen ({reason}).")
+
+	def update(self, steps: int, pressed: bool, enabled: bool):
+		c = self.c
+		now = time.monotonic()
+
+		# Phase von außen geändert (Simulation, Reset-Taster, geladener Zustand): Position nachführen
+		if c.phase != self._known_phase:
+			self.pos = self._phase_start(c.phase)
+			if self.reset_prompt_until is not None:
+				self._cancel_reset("Phase geändert")
+
+		self.blocked = bool(steps) and not enabled
+		if not enabled:
+			if self.reset_prompt_until is not None:
+				self._cancel_reset("gesperrt")
+			self._known_phase = c.phase
+			return
+
+		if steps:
+			self.pos = max(0, min(self._phase_start(PHASE_END) + ENCODER_STEPS_PER_PHASE - 1, self.pos + steps))
+			target = self._phase_of(self.pos)
+			if target == PHASE_PREP and c.phase != PHASE_PREP:
+				if c.needs_reset_confirm():
+					if self.reset_prompt_until is None:
+						print("[LOG] Spiel zurücksetzen? Zum Bestätigen Drehregler drücken.")
+					self.reset_prompt_until = now + RESET_CONFIRM_TIMEOUT_SEC
+				else:
+					c.set_phase(PHASE_PREP, "Drehgeber")
+			else:
+				if self.reset_prompt_until is not None:
+					self._cancel_reset("nach rechts gedreht")
+				if target != c.phase:
+					c.set_phase(target, "Drehgeber")
+
+		if self.reset_prompt_until is not None:
+			if pressed:
+				self.reset_prompt_until = None
+				c.set_phase(PHASE_PREP, "Drehgeber, bestätigt")
+			elif now > self.reset_prompt_until:
+				self._cancel_reset("keine Bestätigung")
+				self.pos = self._phase_start(c.phase)
+		elif pressed and self.swap_prompt_active():
+			c.sides_swapped = not c.sides_swapped
+			print(f"[LOG] Toranzeige {'getauscht' if c.sides_swapped else 'wieder normal'}.")
+
+		self._known_phase = c.phase
+
+	def prompt_lines(self):
+		"""Text für die Rückfrage auf dem ILI-Display, sonst None."""
+		if self.reset_prompt_until is not None:
+			rest = max(0, int(self.reset_prompt_until - time.monotonic()) + 1)
+			return ["Spiel zurücksetzen?", "Drehregler drücken", f"(Abbruch: nach rechts drehen / {rest}s)"]
+		if self.swap_prompt_active():
+			state = "getauscht" if self.c.sides_swapped else "normal"
+			return ["Toranzeige tauschen?", "Drehregler drücken", f"(aktuell: {state})"]
+		return None
+
+
 class ScoreboardController:
 	"""Zentrale Logik-Klasse zur Verwaltung des Spiel- und Zeitstatus[cite: 12]."""
 
@@ -105,7 +305,10 @@ class ScoreboardController:
 		self.is_running = False
 		self.is_timeout = False
 		self.current_half = 1
-		self.game_state_mode = 1  # Stufe 1-5 (Spielablauf-Schalter)
+		self.phase = PHASE_PREP   # Spielphase 1..5 (Drehgeber bzw. Simulation)
+		self.sides_swapped = False  # Toranzeige getauscht (Seitenwechsel), siehe SIDE_SWAP_MODE
+		self.game_started = False   # Uhr lief in diesem Spiel schon einmal
+		self.game_finished = False  # Phase 5 (Spielende) wurde erreicht
 		self.leds_enabled = True  # False = Panel-LEDs aus (aktiv-Byte im UDP-Telegramm = 0)
 
 		# Strafzeiten in Sekunden
@@ -125,19 +328,108 @@ class ScoreboardController:
 		self.last_tick = time.time()
 
 
+	@property
+	def game_state_mode(self) -> int:
+		"""Alter Name der Spielphase (Kompatibilität)."""
+		return self.phase
+
 	def reset_game(self):
-		"""Setzt Spielstand, Uhrzeit und Strafzeiten komplett zurück."""
+		"""Setzt Spielstand, Uhrzeit und Strafzeiten komplett zurück (= Phase 1)."""
 		self.score_team1 = 0
 		self.score_team2 = 0
 		self.time_remaining = self.game_duration_sec
 		self.is_running = False
 		self.is_timeout = False
 		self.current_half = 1
+		self.phase = PHASE_PREP
+		self.sides_swapped = False
+		self.game_started = False
+		self.game_finished = False
 		self.penalty_team1_1 = 0
 		self.penalty_team1_2 = 0
 		self.penalty_team2_1 = 0
 		self.penalty_team2_2 = 0
 		print("[LOG] Spielstand und Uhrzeit zurückgesetzt.")
+
+	def set_phase(self, new_phase: int, source: str = ""):
+		"""Wechselt die Spielphase und führt die zugehörigen Aktionen aus.
+		Einzige Stelle für Phasenwechsel - genutzt von Drehgeber, Reset-Taster und Simulation.
+		  1 Vorbereitung : komplettes Zurücksetzen
+		  2 1. Halbzeit  : Uhr auf volle Halbzeitlänge (Tore bleiben)
+		  3 Pause        : Uhr gestoppt, Panel zeigt --:--, Seitentausch (SIDE_SWAP_MODE)
+		  4 2. Halbzeit  : Uhr auf volle Halbzeitlänge, Strafzeiten laufen weiter
+		  5 Spielende    : Uhr gestoppt, Zeit 00:00, Endstand"""
+		new_phase = max(PHASE_PREP, min(PHASE_END, int(new_phase)))
+		old_phase = self.phase
+		if new_phase == PHASE_PREP:
+			self.reset_game()
+		else:
+			if new_phase == old_phase:
+				return
+			self.phase = new_phase
+			self.is_running = False
+			self.is_timeout = False
+			if new_phase == PHASE_FIRST_HALF:
+				self.current_half = 1
+				self.time_remaining = self.game_duration_sec
+				self.sides_swapped = False      # 1. Halbzeit: Seiten normal
+			elif new_phase == PHASE_SECOND_HALF:
+				self.current_half = 2
+				self.time_remaining = self.game_duration_sec
+			elif new_phase == PHASE_END:
+				self.time_remaining = 0
+				self.game_finished = True
+			if SIDE_SWAP_MODE == "auto" and new_phase >= PHASE_BREAK:
+				self.sides_swapped = True
+		via = f" ({source})" if source else ""
+		print(f"[LOG] Phase {old_phase} -> {new_phase}: {PHASE_NAMES[new_phase]}{via}")
+
+	def needs_reset_confirm(self) -> bool:
+		"""Rückfrage vor dem Zurücksetzen nur, wenn es etwas zu verlieren gibt.
+		Nach Spielende (Phase 5 erreicht) gilt das Spiel als abgeschlossen: keine Rückfrage."""
+		if self.game_finished:
+			return False
+		penalties = (self.penalty_team1_1, self.penalty_team1_2, self.penalty_team2_1, self.penalty_team2_2)
+		return (self.score_team1, self.score_team2) != (0, 0) or self.game_started or any(penalties)
+
+	# --- Spielzustand im RAM sichern / laden ---
+	PERSIST_FIELDS = (
+		"phase", "score_team1", "score_team2", "time_remaining", "current_half",
+		"is_timeout", "game_duration_sec", "sides_swapped", "game_started", "game_finished",
+		"penalty_team1_1", "penalty_team1_2", "penalty_team2_1", "penalty_team2_2",
+	)
+
+	def state_dict(self) -> dict:
+		return {name: getattr(self, name) for name in self.PERSIST_FIELDS}
+
+	def save_state(self, path: str = STATE_FILE):
+		"""Schreibt den Zustand atomar (erst Temp-Datei, dann umbenennen)."""
+		tmp = f"{path}.tmp"
+		try:
+			with open(tmp, "w", encoding="utf-8") as f:
+				json.dump(self.state_dict(), f)
+			os.replace(tmp, path)
+		except OSError as e:
+			print(f"Fehler beim Speichern des Spielzustands: {e}")
+
+	def load_state(self, path: str = STATE_FILE) -> bool:
+		"""Übernimmt einen gespeicherten Zustand. Die Uhr ist danach immer gestoppt."""
+		try:
+			with open(path, encoding="utf-8") as f:
+				data = json.load(f)
+		except FileNotFoundError:
+			return False
+		except (OSError, ValueError) as e:
+			print(f"Gespeicherter Spielzustand nicht lesbar, starte neu: {e}")
+			return False
+		for name in self.PERSIST_FIELDS:
+			if name in data:
+				setattr(self, name, type(getattr(self, name))(data[name]))
+		self.phase = max(PHASE_PREP, min(PHASE_END, self.phase))
+		self.is_running = False
+		print(f"[LOG] Spielzustand übernommen: Phase {self.phase} ({PHASE_NAMES[self.phase]}), "
+			  f"Stand {self.score_team1}:{self.score_team2}, Zeit {self.time_remaining // 60:02d}:{self.time_remaining % 60:02d} (Uhr gestoppt)")
+		return True
 
 	def toggle_start_stop(self):
 		"""Schaltet den Countdown ein und aus[cite: 2]."""
@@ -145,6 +437,8 @@ class ScoreboardController:
 			print("[LOG] Start nicht möglich: Spiel befindet sich im Timeout.")
 			return
 		self.is_running = not self.is_running
+		if self.is_running:
+			self.game_started = True
 		print(f"[LOG] Spielzeit {'gestartet' if self.is_running else 'gestoppt'}.")
 
 	def goal_team1(self):
@@ -250,15 +544,18 @@ class DisplayManager:
 		except Exception as e:
 			print(f"Fehler beim Ausschalten des Displays: {e}")
 
-	def render(self, controller: ScoreboardController):
-		"""Zeichnet die Darstellung auf das Display."""
+	def render(self, controller: ScoreboardController, prompt=None):
+		"""Zeichnet die Darstellung auf das Display. prompt: Textzeilen einer Rückfrage (Kasten in der Mitte)."""
 		if not self.device:
 			return
 
 		now_str = datetime.datetime.now().strftime("%H:%M")
 		minutes = controller.time_remaining // 60
 		seconds = controller.time_remaining % 60
-		time_str = f"{minutes:02d}:{seconds:02d}"
+		if controller.phase in (PHASE_PREP, PHASE_BREAK):
+			time_str = "--:--"  # wie auf dem Panel
+		else:
+			time_str = f"{minutes:02d}:{seconds:02d}"
 
 
 		if controller.is_timeout:
@@ -266,45 +563,49 @@ class DisplayManager:
 		elif controller.is_running:
 			status_str = "LÄUFT"
 		else:
-			status_str = "GESTOPPT"
+			status_str = "STOP"
 
 		with canvas(self.device) as draw:
 			draw.rectangle((0, 0, 320, 240), fill="black")
 
-			# Halbzeit, Spielablauf-Modus, Uhrzeit
-			line1 = f"Halbzeitz {controller.current_half} | Status: {status_str} | Modus: {controller.game_state_mode} | {now_str}"
+			# Halbzeit, Status mit Spielphase, Uhrzeit
+			line1 = f"Halbzeit {controller.current_half} | Status: Phase {controller.phase} {status_str} | {now_str}"
 			draw.text((10, 10), line1, fill="white", font=self.font_small)
 			draw.line((10, 32, 310, 32), fill="gray")
 
-			# Team 1 & 2 Line Name
-			header_line = f"Team 1:"
-			draw.text((15, 30), header_line, fill="red", font=self.font_mid)
-			header_line = f"Team 2:"
-			draw.text((220, 30), header_line, fill="red", font=self.font_mid)
+			# Teams links/rechts - bei Seitentausch wie auf dem Panel vertauscht
+			left_team, right_team = (2, 1) if controller.sides_swapped else (1, 2)
+			score = {1: controller.score_team1, 2: controller.score_team2}
+			draw.text((15, 30), f"Team {left_team}:", fill="red", font=self.font_mid)
+			draw.text((220, 30), f"Team {right_team}:", fill="red", font=self.font_mid)
 
-			 # Team 1 & 2 Ergebnisse
-			score_line = f"{controller.score_team1:02d}"
-			draw.text((35, 70), score_line, fill="green", font=self.font_large)
-			score_line = f"{controller.score_team2:02d}"
-			draw.text((240, 70), score_line, fill="green", font=self.font_large)
+			# Ergebnisse
+			draw.text((35, 70), f"{score[left_team]:02d}", fill="green", font=self.font_large)
+			draw.text((240, 70), f"{score[right_team]:02d}", fill="green", font=self.font_large)
 
 
 			countdown_line = f"{time_str}"
 			draw.text((120, 100), countdown_line, fill="yellow", font=self.font_xlarge)
 
-			#  Aktive Strafzeiten[cite: 3, 5]
-			pen_t1_1 = f"{controller.penalty_team1_1}s"
-			pen_t1_2 = f"{controller.penalty_team1_2}s"
-			pen_t2_1 = f"{controller.penalty_team2_1}s"
-			pen_t2_2 = f"{controller.penalty_team2_2}s"
-
+			# Aktive Strafzeiten (Spalten folgen dem Seitentausch)
+			pen = {
+				1: (controller.penalty_team1_1, controller.penalty_team1_2),
+				2: (controller.penalty_team2_1, controller.penalty_team2_2),
+			}
 			draw.text((80, 145), "Strafzeiten", fill="grey", font=self.font_mid)
 			draw.line((10, 170, 310, 170), fill="gray")
 
-			draw.text((15, 180), pen_t1_1, fill="white", font=self.font_mid)
-			draw.text((220, 180), pen_t2_1, fill="white", font=self.font_mid)
-			draw.text((15, 200), pen_t1_2, fill="white", font=self.font_mid)
-			draw.text((220, 200), pen_t2_2, fill="white", font=self.font_mid)
+			draw.text((15, 180), f"{pen[left_team][0]}s", fill="white", font=self.font_mid)
+			draw.text((220, 180), f"{pen[right_team][0]}s", fill="white", font=self.font_mid)
+			draw.text((15, 200), f"{pen[left_team][1]}s", fill="white", font=self.font_mid)
+			draw.text((220, 200), f"{pen[right_team][1]}s", fill="white", font=self.font_mid)
+
+			# Rückfrage (Zurücksetzen / Toranzeige tauschen) als Kasten über allem
+			if prompt:
+				draw.rectangle((8, 60, 312, 180), fill="black", outline="yellow", width=3)
+				draw.text((20, 72), prompt[0], fill="yellow", font=self.font_mid)
+				for i, line in enumerate(prompt[1:]):
+					draw.text((20, 110 + i * 25), line, fill="white", font=self.font_small if i else self.font_mid)
 
 def handle_hardware_inputs(mcp: MCP23017Controller, controller: ScoreboardController, last_state: int):
 	"""Liest Port A des MCP23017 aus und erkennt fallende Flanken (Taster gedrückt gegen GND)."""
@@ -317,13 +618,22 @@ def handle_hardware_inputs(mcp: MCP23017Controller, controller: ScoreboardContro
 	pressed = changed & ~current_state
 
 	if pressed != 0:
-		# Bit 0: Start/Stop-Taster
+		# Spieltaster (Start/Stop, Tore, Timeout, Strafen) wirken nur in Phase 2 und 4
+		GAME_BUTTONS = (1 << 7) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6)
+		if controller.phase not in GAME_PHASES and pressed & GAME_BUTTONS:
+			print(f"[LOG] Taster gesperrt in Phase {controller.phase} ({PHASE_NAMES[controller.phase]}).")
+			pressed &= ~GAME_BUTTONS
+
+		# Bit 7: Start/Stop-Taster
 		if pressed & (1 << 7):
 			controller.toggle_start_stop()
 
-		# Bit 1: Spiel-Reset-Taster[cite: 3]
+		# Bit 1: Spiel-Reset-Taster -> komplettes Zurücksetzen (Phase 1), nur bei gestoppter Uhr
 		if pressed & (1 << 1):
-			controller.reset_game()
+			if controller.is_running:
+				print("[LOG] Reset gesperrt: Uhr läuft.")
+			else:
+				controller.set_phase(PHASE_PREP, "Reset-Taster")
 
 		# Bit 2: Tor Mannschaft 1
 		if pressed & (1 << 2):
@@ -353,14 +663,24 @@ def main(sim_file=None):
 	print("Starte Kanu-Polo Bedienpult (mit GPIO/MCP23017 Support)...")
 
 	mcp = MCP23017Controller(bus_id=1, addresses=[0x27])
+	phase_leds = PhaseLeds()
+	encoder = PhaseEncoder()
 	controller = ScoreboardController(game_duration_minutes=7)
 	display = DisplayManager()
+
+	# Spielzustand im RAM: nur im Normalbetrieb, damit eine Simulation kein echtes Spiel überschreibt
+	persist = sim_file is None
+	if persist:
+		controller.load_state()
+	last_saved_state = controller.state_dict()
+	selector = PhaseSelector(controller)
 
 	# Simulation (optional) vorbereiten - lädt Config/Events und überschreibt Spielzeit
 	sim = None
 	if sim_file:
 		sim = SimulationRunner(sim_file, controller)
 		sim.start()
+	last_blocked_msg = 0.0
 
 	udp_sender = start_for_controller(controller)  # UDP-Daten ans Panel (läuft auch in der Simulation)
 
@@ -398,12 +718,30 @@ def main(sim_file=None):
 				# Zustand mitlesen, damit nach der Simulation keine "Phantom-Flanken" entstehen
 				last_port_state = mcp.read_port_a(0)
 
-			# 4. Taster-LEDs
+			# 3b. Drehgeber: Phase wechseln und Rückfragen (nicht in der Simulation, nicht bei laufender Uhr)
+			steps, pressed = encoder.take()
+			encoder_enabled = not controller.simulation_active and not controller.is_running
+			selector.update(steps, pressed, encoder_enabled)
+			if selector.blocked and not controller.simulation_active:
+				now = time.monotonic()
+				if now - last_blocked_msg > 2.0:
+					last_blocked_msg = now
+					print("[LOG] Phasenwechsel gesperrt: Uhr läuft.")
+
+			# 4. Taster-LEDs und Phasen-LEDs
 			led_mask = 0x01 if not controller.is_running else 0x00
 			mcp.write_port_b(led_mask, 0)
+			phase_leds.show(controller.phase)
+
+			# 4b. Spielzustand im RAM sichern (nur bei Änderung)
+			if persist:
+				current_state = controller.state_dict()
+				if current_state != last_saved_state:
+					controller.save_state()
+					last_saved_state = current_state
 
 			# 5. Display
-			display.render(controller)
+			display.render(controller, selector.prompt_lines())
 
 			time.sleep(0.05)
 
@@ -412,6 +750,8 @@ def main(sim_file=None):
 	finally:
 		udp_sender.stop_and_blank()  # Panel-LEDs (Matrix + 7-Segment) ausschalten
 		display.shutdown()
+		phase_leds.show(0)           # Phasen-LEDs aus
+		encoder.close()
 		GPIO.cleanup()
 		print("GPIOs freigegeben.")
 

@@ -90,8 +90,7 @@ class SimulationRunner:
 
 	def _finish(self):
 		c = self.controller
-		c.is_running = False
-		c.game_state_mode = 5
+		c.set_phase(5, "Simulation")  # Spielende: Uhr gestoppt, Endstand
 		c.time_scale = 1.0
 		c.simulation_active = False
 		self.finished = True
@@ -136,7 +135,8 @@ class SimulationRunner:
 		action = ev.get("action", "").upper()
 
 		if action == "START":
-			c.game_state_mode = 2 if c.current_half == 1 else 4
+			if c.phase not in (2, 4):
+				c.set_phase(2 if c.current_half == 1 else 4, "Simulation")
 			if not c.is_running:
 				c.toggle_start_stop()
 
@@ -169,17 +169,14 @@ class SimulationRunner:
 	def _start_halftime(self):
 		c = self.controller
 		print("[SIM] 1. Halbzeit beendet -> Halbzeitpause & Seitenwechsel.")
-		c.is_running = False
-		c.game_state_mode = 3
-
-		# Wie bisher: Spielstand beim Seitenwechsel tauschen
-		c.score_team1, c.score_team2 = c.score_team2, c.score_team1
+		# Pause: Uhr stoppt, Panel zeigt --:-- und tauscht die Seiten.
+		# Die Tore bleiben beim richtigen Team - getauscht wird nur die Anzeige (Pico).
+		c.set_phase(3, "Simulation")
+		c.sides_swapped = True  # Simulation bedient den Drehregler nicht: Seiten immer tauschen
 		self._halftime_done = True
 
 		def start_second_half():
-			c.current_half = 2
-			c.time_remaining = self.half_duration_sec
-			c.game_state_mode = 4
+			c.set_phase(4, "Simulation")  # Uhr auf volle Halbzeitlänge, 2. Halbzeit
 			c.is_running = True
 			print("[SIM] 2. Halbzeit gestartet.")
 
@@ -228,9 +225,9 @@ class SimulationRunner:
 
 
 if __name__ == "__main__":
-	# Komfort-Starter: entspricht "python3 Bedienpult.py --sim <datei>"
+	# Komfort-Starter: entspricht "python3 Bedienpult1.py --sim <datei>"
 	import argparse
-	from Bedienpult import main
+	from Bedienpult1 import main
 
 	parser = argparse.ArgumentParser(description="Kanu-Polo Spielsimulation (JSON) über die Bedienpult-main()-Loop")
 	parser.add_argument("-f", "--file", default="simulation.json")

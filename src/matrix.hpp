@@ -29,6 +29,7 @@ public:
     void setPixelByIndex(uint16_t index, RGB color);
     void show();
     void runStartupTest();
+    static constexpr uint8_t DIGIT_DASH = 10;   // Zeichen "-" (nur Segment G) für draw7SegDigit
     void draw7SegDigit(uint8_t x, uint8_t y, uint8_t digit, RGB color);
     void drawColon(uint8_t x, uint8_t y, RGB color);
     void renderScoreboard(const ScoreboardState& state);

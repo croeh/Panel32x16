@@ -19,14 +19,15 @@ struct ScoreboardState {
 	uint8_t	 penalty2_1 = 0;      // Team2 Hauptstrafe
 	uint8_t	 penalty2_2 = 0;      // Team2 Zusatzstrafe
 	uint8_t	 led_bright = 4;      // LED-Helligkeit 0..9 (9 = 100 %), Standard Stufe 4
+	uint8_t	 phase = 2;           // Spielphase: 1 Vorbereitung, 2 1.HZ, 3 Pause, 4 2.HZ, 5 Spielende
 	char	 extra_fields[16] = {0}; // Platz für weitere Bytes bei Protokollerweiterung
 };
 
 class ProtocolParser {
 public:
-	static constexpr size_t EXPECTED_LENGTH = 43;
+	static constexpr size_t EXPECTED_LENGTH = 37;
 
-	// Parst ein 43-Byte ASCII-Telegramm und prüft Header, Footer und XOR-Prüfsumme
+	// Parst ein 37-Byte ASCII-Telegramm und prüft Header, Footer und XOR-Prüfsumme
 	static bool parse(const uint8_t* data, size_t len, ScoreboardState& out_state);
 
 private:

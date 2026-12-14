@@ -7,12 +7,15 @@ Der Sender haengt nur lesend am Bedienpult-Code: Er holt sich den Spielstand ueb
 snapshot_from_controller(). Am bestehenden Code muss nichts geaendert werden - es kommen nur
 ein Import und eine Startzeile dazu.
 
-Telegramm (ASCII, 43 Byte, ein UDP-Datagramm):
+Telegramm (ASCII, 37 Byte, ein UDP-Datagramm):
   	"ABABABABAB" |
-	aktiv(1) | mm(2) | ss(2) | timeout(1) | halbzeit(1: 0=1.HZ, 1=2.HZ)|tore1(2) |tore2(2) |penalty1_1(1) |penalty1_2(1) |penalty2_1(1) |penalty2_2(1) | LED_bright(0-9) | pruefsumme(2 Hex) |
+	aktiv(1) | mm(2) | ss(2) | timeout(1) | halbzeit(1: 0=Seiten normal, 1=Seiten getauscht) | tore1(2) | tore2(2) |
+	penalty1_1(1) | penalty1_2(1) | penalty2_1(1) | penalty2_2(1) | LED_bright(0-9) | phase(1-5) | pruefsumme(2 Hex) |
 	"FFFFFFFF"
 
-Pruefsumme = XOR ueber die 15 Nutzdaten-Bytes (aktiv ... LEdbright)   <- ANNAHME
+phase: 1 Vorbereitung, 2 1. Halbzeit, 3 Halbzeitpause (Panel zeigt --:--), 4 2. Halbzeit, 5 Spielende
+halbzeit = Toranzeige getauscht (controller.sides_swapped: per Drehregler in der Pause oder automatisch).
+Pruefsumme = XOR ueber die 17 Nutzdaten-Bytes (aktiv ... phase)
 Takt: 50 ms Start-Pause, senden, 50 ms Pause.
 
 Einbinden in Bedienpult software über::
@@ -61,6 +64,7 @@ class Snapshot:
 	penalty2_1: int = 0    # Team 2 Hauptstrafe
 	penalty2_2: int = 0    # Team 2 Zusatzstrafe
 	led_bright: int = DEFAULT_LED_BRIGHT    # LED-Helligkeit 0..9
+	phase: int = 2         # Spielphase 1..5
 
 
 def _clamp(value, low, high):
@@ -101,6 +105,7 @@ def build_frame(s: Snapshot) -> bytes:
 		f"{int(bool(s.second_half))}"
 		f"{_clamp(s.goals1, 0, 19):02d}{_clamp(s.goals2, 0, 19):02d}"
 		f"{int(bool(s.penalty1_1))}{int(bool(s.penalty1_2))}{int(bool(s.penalty2_1))}{int(bool(s.penalty2_2))}{bright}"
+		f"{_clamp(s.phase, 1, 5)}"
 	)
 	return f"{PREAMBLE}{payload}{checksum(payload):02X}{POSTFIX}".encode("ascii")
 
@@ -235,12 +240,13 @@ class _TerminalBrightListener(threading.Thread):
 def snapshot_from_controller(controller) -> Snapshot:
 	"""Liest den Spielstand aus dem ScoreboardController (nur lesend, nichts wird veraendert)."""
 	remaining = int(controller.time_remaining)		# nur einmal lesen, damit mm und ss zusammenpassen
+	phase = int(getattr(controller, "phase", 2))
 	return Snapshot(
 		active=bool(getattr(controller, "leds_enabled", True)),	# False = Panel-LEDs aus
 		minutes=remaining // 60,
 		seconds=remaining % 60,
 		timeout=bool(controller.is_timeout),
-		second_half=(controller.current_half == 2),
+		second_half=bool(getattr(controller, "sides_swapped", phase >= 3)),	# Toranzeige getauscht
 		goals1=controller.score_team1,
 		goals2=controller.score_team2,
 		penalty1_1=0,
@@ -248,6 +254,7 @@ def snapshot_from_controller(controller) -> Snapshot:
 		penalty2_1=0,
 		penalty2_2=0,
 		led_bright=get_led_bright(),
+		phase=phase,
 	)
 
 

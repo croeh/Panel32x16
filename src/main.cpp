@@ -82,6 +82,11 @@ int main() {
                 current_state = new_state;
 
                 // --- aktiv = 0: alle WS2812 LEDs (Matrix + 7-Segment) ausschalten ---
+                static bool last_aktiv = true;
+                if (current_state.aktiv != last_aktiv) {
+                    last_aktiv = current_state.aktiv;
+                    printf("Panel-LEDs %s (aktiv=%d vom Pi)\n", last_aktiv ? "EIN" : "AUS", last_aktiv ? 1 : 0);
+                }
                 if (!current_state.aktiv) {
                     matrix.clear();
                     matrix.show();
@@ -102,10 +107,16 @@ int main() {
                 matrix.renderScoreboard(current_state);
 
                 // --- Seven Segment Display: nur die Einerstelle der Sekunden ---
+                // Phase 1 (Vorbereitung) und 3 (Pause): "-" statt Sekunden
                 uint8_t sec_ones = current_state.seconds % 10;
-                SiebenSeg_displayDigit(sec_ones);
+                if (current_state.phase == 1 || current_state.phase == 3) {
+                    SiebenSeg_displaySegmentsByName("g");
+                } else {
+                    SiebenSeg_displayDigit(sec_ones);
+                }
 
-                printf("OK: %02u:%02u (7Seg Einer=%u, Hell=%u) | Tore %u:%u | HZ=%d | TO=%d\n",
+                printf("OK: Phase %u | %02u:%02u (7Seg Einer=%u, Hell=%u) | Tore %u:%u | HZ=%d | TO=%d\n",
+                       current_state.phase,
                        current_state.minutes, current_state.seconds, sec_ones, current_state.led_bright,
                        current_state.score_left, current_state.score_right,
                        current_state.second_half ? 2 : 1,
