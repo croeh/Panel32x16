@@ -41,7 +41,8 @@ PREAMBLE = "ABABABABAB"
 POSTFIX = "FFFFFFFF"
 
 _BRIGHT_LOCK = threading.Lock()
-_GLOBAL_LED_BRIGHT = 9
+DEFAULT_LED_BRIGHT = 4   # Standard-Helligkeit (Stufe 0..9) beim Start
+_GLOBAL_LED_BRIGHT = DEFAULT_LED_BRIGHT
 _ACTIVE_SENDER = None
 
 
@@ -59,7 +60,7 @@ class Snapshot:
 	penalty1_2: int = 0    # Team 1 Zusatzstrafe
 	penalty2_1: int = 0    # Team 2 Hauptstrafe
 	penalty2_2: int = 0    # Team 2 Zusatzstrafe
-	led_bright: int = 9    # LED-Helligkeit 0..9
+	led_bright: int = DEFAULT_LED_BRIGHT    # LED-Helligkeit 0..9
 
 
 def _clamp(value, low, high):

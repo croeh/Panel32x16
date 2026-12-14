@@ -5,7 +5,7 @@
 
 // Externe Variablen für Seven Segment Integration
 LedMatrix* global_matrix_ptr = nullptr;
-uint8_t current_brightness_level = 9;
+uint8_t current_brightness_level = Config::DEFAULT_BRIGHT_LEVEL;
 
 LedMatrix::LedMatrix(PIO pio, uint sm, uint data_pin)
 	: pio_(pio), sm_(sm), pin_(data_pin) {
@@ -29,6 +29,17 @@ void LedMatrix::setBrightness(uint8_t brightness) {
 
 uint8_t LedMatrix::getBrightness() const {
 	return brightness_;
+}
+
+void LedMatrix::setBrightLevel(uint8_t level) {
+	if (level > 9) return;
+	bright_level_ = level;
+	brightness_ = static_cast<uint8_t>(
+		static_cast<uint16_t>(Config::BRIGHTNESS) * Config::BRIGHTNESS_PERCENT_LUT[level] / 100U);
+}
+
+uint8_t LedMatrix::getBrightLevel() const {
+	return bright_level_;
 }
 
 // Grundsatzwert: Helligkeitsberechnung für 8-Bit-Farbwert

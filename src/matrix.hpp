@@ -20,6 +20,8 @@ public:
     void init();
     void clear();
     void setBrightness(uint8_t brightness);
+    void setBrightLevel(uint8_t level);   // Stufe 0..9 -> Anteil von Config::BRIGHTNESS
+    uint8_t getBrightLevel() const;
     uint8_t getBrightness() const;
     uint32_t packGrb(RGB color) const;
     uint16_t xyToIndex(uint8_t x, uint8_t y) const;
@@ -35,7 +37,9 @@ private:
     PIO pio_;
     uint sm_;
     uint pin_;
-    uint8_t brightness_ = 9;
+    uint8_t bright_level_ = Config::DEFAULT_BRIGHT_LEVEL; // zuletzt gesetzte Stufe 0..9
+    uint8_t brightness_ = static_cast<uint8_t>(           // 0..255, wirkt in packGrb()
+        Config::BRIGHTNESS * Config::BRIGHTNESS_PERCENT_LUT[Config::DEFAULT_BRIGHT_LEVEL] / 100U);
     uint8_t framebuffer_[Config::NUM_LEDS];
 };
 

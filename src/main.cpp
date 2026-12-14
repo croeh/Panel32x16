@@ -36,7 +36,7 @@ int main() {
     ws2812_program_init(pio1_block, BLINK_SM, pio1_offset, Config::ONBOARD_LED_PIN, 800000.0f);
 
     SiebenSeg_init(pio1_block, SEG_SM, Config::SIEBEN_SEG_DATA_PIN, pio1_offset);
-    SiebenSeg_setBrightLevel(9);
+    SiebenSeg_setBrightLevel(Config::DEFAULT_BRIGHT_LEVEL);
     SiebenSeg_runStartupTest();
     printf("Startup Test abgeschlossen\n");
 
@@ -89,6 +89,15 @@ int main() {
                     continue;
                 }
 
+                // --- Helligkeit (LED_bright 0..9) für Matrix und 7-Segment übernehmen ---
+                if (current_state.led_bright != matrix.getBrightLevel() ||
+                    current_state.led_bright != SiebenSeg_getBrightLevel()) {
+                    matrix.setBrightLevel(current_state.led_bright);
+                    SiebenSeg_setBrightLevel(current_state.led_bright);
+                    printf("Helligkeit: Stufe %u (Matrix %u/255)\n",
+                           current_state.led_bright, matrix.getBrightness());
+                }
+
                 // --- Render Score Board auf Matrix ---
                 matrix.renderScoreboard(current_state);
 
@@ -96,8 +105,8 @@ int main() {
                 uint8_t sec_ones = current_state.seconds % 10;
                 SiebenSeg_displayDigit(sec_ones);
 
-                printf("OK: %02u:%02u (7Seg Einer=%u) | Tore %u:%u | HZ=%d | TO=%d\n",
-                       current_state.minutes, current_state.seconds, sec_ones,
+                printf("OK: %02u:%02u (7Seg Einer=%u, Hell=%u) | Tore %u:%u | HZ=%d | TO=%d\n",
+                       current_state.minutes, current_state.seconds, sec_ones, current_state.led_bright,
                        current_state.score_left, current_state.score_right,
                        current_state.second_half ? 2 : 1,
                        current_state.timeout ? 1 : 0);

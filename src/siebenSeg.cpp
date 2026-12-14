@@ -29,9 +29,7 @@ constexpr uint8_t SEG_MASK_E    = (1U << SEG_IDX_E);
 constexpr uint8_t SEG_MASK_F    = (1U << SEG_IDX_F);
 constexpr uint8_t SEG_MASK_G    = (1U << SEG_IDX_G);
 
-constexpr uint8_t BRIGHTNESS_PERCENT_LUT[10] = {
-	10, 20, 33, 44, 55, 66, 77, 88, 90, 100
-};
+constexpr const uint8_t (&BRIGHTNESS_PERCENT_LUT)[10] = Config::BRIGHTNESS_PERCENT_LUT;
 
 constexpr uint8_t DIGIT_LUT[10] = {
 	0b0111111, // 0: a,b,c,d,e,f
@@ -49,7 +47,7 @@ constexpr uint8_t DIGIT_LUT[10] = {
 PIO      g_pio         = nullptr;
 uint     g_sm          = 0;
 bool     g_initialized = false;
-uint8_t  g_level       = 9; // 0..9 (9 = 100 %)
+uint8_t  g_level       = Config::DEFAULT_BRIGHT_LEVEL; // 0..9 (9 = 100 %)
 uint32_t g_fb[NUM_TOTAL_LEDS] = {0};
 
 uint32_t packScaledGrb(uint8_t r, uint8_t g, uint8_t b, uint8_t percent) {

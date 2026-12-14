@@ -309,7 +309,9 @@ class DisplayManager:
 def handle_hardware_inputs(mcp: MCP23017Controller, controller: ScoreboardController, last_state: int):
 	"""Liest Port A des MCP23017 aus und erkennt fallende Flanken (Taster gedrückt gegen GND)."""
 	current_state = mcp.read_port_a(0)
-	print(current_state)
+	# Nur bei Änderung ausgeben, damit das Terminal für Eingaben (z. B. LED_bright 2) frei bleibt
+	if current_state != last_state:
+		print(f"[IO] Port A: {current_state} ({current_state:08b})")
 	# Flankenerkennung: Bit war vorher HIGH (1) und ist jetzt LOW (0)
 	changed = current_state ^ last_state
 	pressed = changed & ~current_state

@@ -17,7 +17,10 @@ namespace Config {
 	constexpr uint16_t SIEBEN_SEG_NUM_LEDS        = SIEBEN_SEG_NUM_SEGMENTS * SIEBEN_SEG_LEDS_PER_SEGMENT; // 56 LEDs
 
 	// --- Allgemeine Anzeige- & Startparameter ---
-	constexpr uint8_t  BRIGHTNESS                = 80;   // Schonend für Netzteil & Augen (0..255)
+	constexpr uint8_t  BRIGHTNESS                = 80;   // Matrix-Helligkeit bei Stufe 9 (0..255), schonend für Netzteil & Augen
+	// Helligkeitsstufe 0..9 (UDP LED_bright) -> Prozent; gilt für Matrix und 7-Segment
+	constexpr uint8_t  BRIGHTNESS_PERCENT_LUT[10] = {10, 20, 33, 44, 55, 66, 77, 88, 90, 100};
+	constexpr uint8_t  DEFAULT_BRIGHT_LEVEL      = 4;    // Stufe nach dem Einschalten (bis das erste Telegramm kommt)
 	constexpr uint32_t STARTUP_TEST_DURATION_MS  = 3000; // exakt 3 Sekunden
 
 	// --- Onboard LED (Heartbeat) ---

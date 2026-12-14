@@ -18,6 +18,7 @@ struct ScoreboardState {
 	uint8_t	 penalty1_2 = 0;      // Team1 Zusatzstrafe
 	uint8_t	 penalty2_1 = 0;      // Team2 Hauptstrafe
 	uint8_t	 penalty2_2 = 0;      // Team2 Zusatzstrafe
+	uint8_t	 led_bright = 4;      // LED-Helligkeit 0..9 (9 = 100 %), Standard Stufe 4
 	char	 extra_fields[16] = {0}; // Platz für weitere Bytes bei Protokollerweiterung
 };
 

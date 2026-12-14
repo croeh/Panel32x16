@@ -101,6 +101,7 @@ bool ProtocolParser::parse(const uint8_t* data, size_t len, ScoreboardState& out
 
 	// LED-Helligkeit (ASCII '0'..'9' -> falls Zahlenwert 0..9 benötigt wird: data[25] - '0')
 	next.extra_fields[0] = data[25];
+	if (data[25] >= '0' && data[25] <= '9') next.led_bright = static_cast<uint8_t>(data[25] - '0');
 
 	out_state = next;
 	return true;

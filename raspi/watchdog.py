@@ -16,6 +16,9 @@
 #     blinkt  = Pi bootet (Kernel-Heartbeat) bzw. Watchdog wird beendet
 #     an      = Schlafzustand (RESET_PIN aktiv, Software gestoppt)
 #     aus     = Bedienpult1.py läuft
+# - Manueller Start im Schlafzustand (z. B. per ssh: python3 Bedienpult1.py, um die Ausgaben zu sehen):
+#   Der Watchdog erkennt die Instanz, gibt Display/Backlight frei und schaltet die Status-LED aus -
+#   wie beim Start über RESET_PIN. Nach dem Beenden (Strg+C) kehrt er in den Schlafzustand zurück.
 
 import os
 import signal
@@ -61,6 +64,27 @@ def set_status_led(mode: str):
 		print(f"Status-LED konnte nicht gesetzt werden ({mode}): {exc} - setup.sh (Schritt bootled) ausgeführt?", flush=True)
 
 
+def find_bedienpult_pids() -> list[int]:
+	"""Findet alle laufenden Python-Prozesse von Bedienpult1.py - egal ob vom Watchdog
+	mit vollem Pfad oder manuell gestartet (z. B. 'python3 Bedienpult1.py' im Home-Verzeichnis).
+	Editoren wie 'nano Bedienpult1.py' werden nicht erfasst, da nur Python-Prozesse zählen."""
+	name = os.path.basename(TARGET_SCRIPT)
+	own_pid = os.getpid()
+	pids = []
+	for entry in os.listdir("/proc"):
+		if not entry.isdigit() or int(entry) == own_pid:
+			continue
+		try:
+			with open(f"/proc/{entry}/cmdline", "rb") as f:
+				args = [a.decode(errors="ignore") for a in f.read().split(b"\0") if a]
+		except OSError:
+			continue  # Prozess inzwischen beendet
+		if len(args) >= 2 and os.path.basename(args[0]).startswith("python") \
+				and any(os.path.basename(a) == name for a in args[1:]):
+			pids.append(int(entry))
+	return pids
+
+
 def build_target_cmd(sim_active: bool) -> list[str]:
 	if sim_active:
 		return ["/usr/bin/python3", TARGET_SCRIPT, "--sim", SIM_FILE]
@@ -76,6 +100,7 @@ class ProcessSupervisor:
 		# True = alle Instanzen wurden nach 2s LOW geschlossen; Neustart erfolgt erst bei HIGH
 		self.awaiting_high_for_restart = False
 		self.backlight_handle: int | None = None  # lgpio-Handle, solange der Watchdog GPIO18 hält
+		self.manual_running = False  # True = im Schlafzustand wurde Bedienpult1.py manuell gestartet
 
 	def hold_backlight_off(self):
 		"""Backlight im Schlafzustand aktiv ausschalten (Pin gehört dann dem Watchdog).
@@ -142,23 +167,10 @@ class ProcessSupervisor:
 		self.stop_managed_proc()
 
 		try:
-			result = subprocess.run(
-				["pgrep", "-f", TARGET_SCRIPT],
-				capture_output=True,
-				text=True,
-				check=False,
-			)
-			pids = [
-				int(line.strip())
-				for line in result.stdout.splitlines()
-				if line.strip().isdigit()
-			]
+			other_pids = find_bedienpult_pids()  # erfasst auch manuell gestartete Instanzen
 		except Exception as exc:
 			print(f"Fehler beim Suchen weiterer Prozesse: {exc}", flush=True)
-			pids = []
-
-		own_pid = os.getpid()
-		other_pids = [pid for pid in pids if pid != own_pid]
+			other_pids = []
 
 		if not other_pids:
 			return
@@ -169,6 +181,8 @@ class ProcessSupervisor:
 				os.kill(pid, signal.SIGTERM)
 			except ProcessLookupError:
 				pass
+			except PermissionError:
+				print(f"Keine Berechtigung, Prozess {pid} zu beenden (mit sudo gestartet?).", flush=True)
 
 		time.sleep(1.0)
 
@@ -177,7 +191,7 @@ class ProcessSupervisor:
 				os.kill(pid, 0)  # Prüfen, ob Prozess noch existiert
 				print(f"Prozess {pid} reagiert nicht – sende SIGKILL.", flush=True)
 				os.kill(pid, signal.SIGKILL)
-			except ProcessLookupError:
+			except (ProcessLookupError, PermissionError):
 				pass
 
 	def _on_hold_timeout(self):
@@ -190,6 +204,7 @@ class ProcessSupervisor:
 				flush=True,
 			)
 			self.stop_all_bedienpult()
+			self.manual_running = False
 			self.hold_backlight_off()
 			set_status_led("on")
 			self.awaiting_high_for_restart = True
@@ -221,11 +236,36 @@ class ProcessSupervisor:
 
 			if self.awaiting_high_for_restart:
 				self.awaiting_high_for_restart = False
+				if self.manual_running:
+					# Manuell gestartete Instanz läuft schon - keine zweite starten
+					self.manual_running = False
+					print(
+						f"GPIO{RESET_PIN} wieder auf HIGH – manuell gestartete Software läuft bereits weiter.",
+						flush=True,
+					)
+					return
 				print(
 					f"GPIO{RESET_PIN} wieder auf HIGH – starte Bedienpult entsprechend SIM-Pin neu.",
 					flush=True,
 				)
 				self.start()
+
+	def check_manual_instance(self):
+		"""Im Schlafzustand: manuell gestartete Bedienpult1.py erkennen bzw. ihr Ende bemerken."""
+		with self.lock:
+			if not self.awaiting_high_for_restart:
+				return
+			running = bool(find_bedienpult_pids())
+			if running and not self.manual_running:
+				self.manual_running = True
+				print("Manuell gestartete Bedienpult-Software erkannt – gebe Display frei.", flush=True)
+				self.release_backlight()
+				set_status_led("off")
+			elif not running and self.manual_running:
+				self.manual_running = False
+				print("Manuell gestartete Software beendet – zurück im Schlafzustand.", flush=True)
+				self.hold_backlight_off()
+				set_status_led("on")
 
 
 def main():
@@ -257,7 +297,10 @@ def main():
 
 	try:
 		while True:
-			time.sleep(0.5)
+			# Kurzes Intervall: Display muss freigegeben sein, bevor die manuell gestartete
+			# Software es initialisiert (deren Start dauert auf dem Pi Zero einige Sekunden)
+			supervisor.check_manual_instance()
+			time.sleep(0.25)
 	except KeyboardInterrupt:
 		print("\nSupervisor wird beendet...", flush=True)
 	finally:
