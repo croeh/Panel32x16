@@ -14,6 +14,7 @@ import datetime
 import json
 import os
 import signal
+import subprocess
 import threading
 from smbus2 import SMBus
 import RPi.GPIO as GPIO
@@ -37,6 +38,12 @@ ENCODER_STEPS_PER_PHASE = 3  # Rastungen je Phase (Phase 1..5 = Position 0..14)
 SIDE_SWAP_MODE = "manual"
 
 RESET_CONFIRM_TIMEOUT_SEC = 10  # Rückfrage "Spiel zurücksetzen?" verfällt nach dieser Zeit
+
+# --- Herunterfahren: Drehregler-Taster lange halten ---
+SHUTDOWN_HOLD_SEC = 5.0          # so lange halten -> Pi fährt herunter
+SHUTDOWN_COUNTDOWN_AFTER_SEC = 1.0  # ab hier Countdown auf dem Display; kürzere Drücke zählen als normaler Druck
+# Erlaubt per sudo-Regel aus setup.sh (Schritt shutdown); Neustart des Pi nur per Stromreset
+SHUTDOWN_CMD = ["sudo", "-n", "/usr/sbin/shutdown", "-h", "now"]
 
 # --- Phasen-LEDs (sternförmig um den Drehgeber) an einem zweiten MCP23017 ---
 PHASE_LED_EXPANDER_ADDR = 0x26  # Port B Bit 0..4 = Phase 1..5; fehlt der Expander, läuft alles ohne LEDs
@@ -168,7 +175,8 @@ class PhaseEncoder:
 		self.button = None
 		self._lock = threading.Lock()
 		self._pending = 0      # noch nicht abgeholte Rastungen (+ rechts, - links)
-		self._presses = 0      # noch nicht abgeholte Tastendrücke
+		self._presses = 0      # noch nicht abgeholte kurze Tastendrücke
+		self._press_start = None  # Zeitpunkt des Herunterdrückens (für langes Halten)
 		try:
 			self.device = RotaryEncoder(ENCODER_PIN_A, ENCODER_PIN_B, bounce_time=0.005)
 			self.device.when_rotated_clockwise = lambda: self._add(1)
@@ -178,7 +186,8 @@ class PhaseEncoder:
 			print(f"Hinweis: Drehgeber konnte nicht initialisiert werden: {e}")
 		try:
 			self.button = Button(ENCODER_BUTTON_PIN, pull_up=True, bounce_time=0.05)
-			self.button.when_pressed = self._press
+			self.button.when_pressed = self._down
+			self.button.when_released = self._up
 		except Exception as e:
 			print(f"Hinweis: Drehregler-Taster (GPIO{ENCODER_BUTTON_PIN}) nicht verfügbar: {e}")
 
@@ -186,9 +195,24 @@ class PhaseEncoder:
 		with self._lock:
 			self._pending += step
 
-	def _press(self):
+	def _down(self):
 		with self._lock:
-			self._presses += 1
+			self._press_start = time.monotonic()
+
+	def _up(self):
+		"""Ein Druck zählt erst beim Loslassen - und nur, wenn er kurz war.
+		So bestätigt langes Halten (Herunterfahren) nicht nebenbei eine Rückfrage."""
+		with self._lock:
+			if self._press_start is not None and \
+					time.monotonic() - self._press_start < SHUTDOWN_COUNTDOWN_AFTER_SEC:
+				self._presses += 1
+			self._press_start = None
+
+	def held_seconds(self) -> float:
+		"""Wie lange der Taster gerade gehalten wird (0 = nicht gedrückt)."""
+		with self._lock:
+			start = self._press_start
+		return time.monotonic() - start if start is not None else 0.0
 
 	def take(self) -> tuple[int, bool]:
 		"""Liefert (Rastungen seit dem letzten Aufruf, wurde gedrückt?)."""
@@ -674,6 +698,7 @@ def main(sim_file=None):
 		controller.load_state()
 	last_saved_state = controller.state_dict()
 	selector = PhaseSelector(controller)
+	shutdown_requested = False
 
 	# Simulation (optional) vorbereiten - lädt Config/Events und überschreibt Spielzeit
 	sim = None
@@ -740,8 +765,19 @@ def main(sim_file=None):
 					controller.save_state()
 					last_saved_state = current_state
 
-			# 5. Display
-			display.render(controller, selector.prompt_lines())
+			# 5a. Herunterfahren: Drehregler-Taster lange halten (Countdown auf dem Display)
+			held = encoder.held_seconds()
+			if held >= SHUTDOWN_HOLD_SEC:
+				print("[LOG] Drehregler-Taster gehalten – fahre den Pi herunter.")
+				shutdown_requested = True
+				break
+			prompt = selector.prompt_lines()
+			if held >= SHUTDOWN_COUNTDOWN_AFTER_SEC:
+				rest = int(SHUTDOWN_HOLD_SEC - held) + 1
+				prompt = [f"Herunterfahren in {rest} s", "Taster halten", "(Loslassen = Abbruch)"]
+
+			# 5b. Display
+			display.render(controller, prompt)
 
 			time.sleep(0.05)
 
@@ -754,6 +790,25 @@ def main(sim_file=None):
 		encoder.close()
 		GPIO.cleanup()
 		print("GPIOs freigegeben.")
+		if shutdown_requested:
+			shutdown_pi()
+
+
+def force_backlight_off():
+	"""Backlight-Pin direkt (ohne ihn zu belegen) auf AUS setzen. Nach GPIO.cleanup() ist er
+	sonst ein offener Eingang und das Backlight leuchtet über den Pull-up des Moduls."""
+	level = "dh" if BACKLIGHT_ACTIVE_LOW else "dl"
+	subprocess.run(["/usr/bin/pinctrl", "set", str(BACKLIGHT_PIN), "op", level], check=False)
+
+
+def shutdown_pi():
+	force_backlight_off()
+	result = subprocess.run(SHUTDOWN_CMD, capture_output=True, text=True)
+	if result.returncode == 0:
+		print("Pi wird heruntergefahren. Einschalten nur per Stromreset.")
+	else:
+		print(f"Herunterfahren nicht erlaubt ({result.stderr.strip()}) – "
+			  "einmal 'sudo ~/setup.sh shutdown' ausführen.")
 
 
 if __name__ == "__main__":

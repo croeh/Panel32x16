@@ -44,6 +44,7 @@ REPO_DIR="${REPO_DIR:-${PI_HOME}/Panel32x16}"      # Git-Klon
 DEPLOY_DIR="${DEPLOY_DIR:-${PI_HOME}}"             # Hier laufen die Skripte (watchdog.py erwartet /home/polo)
 
 BOOT_LED_GPIO="${BOOT_LED_GPIO:-16}"               # LED direkt am GPIO, blinkt ab Kernel-Start
+BACKLIGHT_GPIO="${BACKLIGHT_GPIO:-18}"             # ILI9341-Backlight (HIGH = an)
 SERVICE_NAME="watchdog.service"
 
 # GPIOs (BCM), die von Display, I2C, SPI, Tastern und Schaltern belegt sind
@@ -64,7 +65,7 @@ PIP_TEST_PACKAGES=(                                # nur für die Testskripte il
 # =============================================================================
 # SCHRITTE: Reihenfolge und Beschreibung
 # =============================================================================
-DEFAULT_STEPS=(packages interfaces bootled python software service)
+DEFAULT_STEPS=(packages interfaces bootled python software service shutdown)
 OPTIONAL_STEPS=(testtools)
 
 declare -A STEP_INFO=(
@@ -74,6 +75,7 @@ declare -A STEP_INFO=(
 	[python]="Python-Pakete per pip: ${PIP_PACKAGES[*]}"
 	[software]="Software aus GitHub laden (${REPO_BRANCH}) und nach ${DEPLOY_DIR} kopieren"
 	[service]="Autostart-Dienst ${SERVICE_NAME} (watchdog.py) einrichten"
+	[shutdown]="Herunterfahren per Drehregler erlauben (sudo-Regel) + Backlight danach aus"
 	[testtools]="(optional) Adafruit-Bibliotheken für die ILI9341-Testskripte"
 )
 
@@ -281,6 +283,42 @@ EOF
 	if systemctl is-active --quiet "$SERVICE_NAME"; then
 		systemctl restart "$SERVICE_NAME"
 		ok "${SERVICE_NAME} neu gestartet (neue Software aktiv)."
+	fi
+}
+
+step_shutdown() {
+	# 1. sudo-Regel: PI_USER darf genau diesen einen Befehl ohne Passwort ausführen
+	#    (Drehregler-Taster 5 s halten -> Bedienpult1.py bzw. watchdog.py fahren herunter)
+	local rule="/etc/sudoers.d/020-kanupolo-shutdown"
+	local rule_content="${PI_USER} ALL=(root) NOPASSWD: /usr/sbin/shutdown -h now"
+	if [[ -f "$rule" && "$(cat "$rule")" == "$rule_content" ]]; then
+		ok "sudo-Regel für das Herunterfahren ist aktuell."
+	else
+		local tmp
+		tmp="$(mktemp)"
+		printf '%s\n' "$rule_content" > "$tmp"
+		visudo -cf "$tmp" >/dev/null || { rm -f "$tmp"; die "sudo-Regel ungültig - nichts geändert."; }
+		install -m 0440 -o root -g root "$tmp" "$rule"
+		rm -f "$tmp"
+		ok "sudo-Regel geschrieben: ${rule}"
+	fi
+
+	# 2. Am Ende des Herunterfahrens das Backlight ausschalten. Danach bleibt der Pi unter Strom,
+	#    und ein offener Backlight-Pin würde das Display über den Pull-up wieder einschalten.
+	local hook_dir="/usr/lib/systemd/system-shutdown"
+	local hook="${hook_dir}/kanupolo-backlight-off"
+	local hook_content
+	hook_content="#!/bin/sh
+# Angelegt von setup.sh: läuft als letzter Schritt beim Herunterfahren (als root).
+# Display-Backlight (GPIO${BACKLIGHT_GPIO}) bis zum Stromreset aus.
+/usr/bin/pinctrl set ${BACKLIGHT_GPIO} op dl 2>/dev/null || true"
+	if [[ -f "$hook" && "$(cat "$hook")" == "$hook_content" ]]; then
+		ok "Backlight-Abschaltung beim Herunterfahren ist aktuell."
+	else
+		mkdir -p "$hook_dir"
+		printf '%s\n' "$hook_content" > "$hook"
+		chmod 0755 "$hook"
+		ok "Backlight-Abschaltung beim Herunterfahren eingerichtet: ${hook}"
 	fi
 }
 

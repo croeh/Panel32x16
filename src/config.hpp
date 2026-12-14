@@ -37,6 +37,7 @@ namespace Config {
 
 	// --- Netzwerk / UDP Broadcast ---
 	constexpr uint16_t UDP_LISTEN_PORT = 5005;
+	constexpr uint32_t UDP_TIMEOUT_MS  = 5000; // ohne gültiges Telegramm: Matrix + 7-Segment aus (Herzschlag-LED bleibt)
 	constexpr uint8_t  MAC_ADDR[6]     = {0x02, 0x23, 0x50, 0x00, 0x01, 0x01};
 	constexpr uint8_t  LOCAL_IP[4]     = {192, 168, 1, 51};
 	constexpr uint8_t  SUBNET_MASK[4]  = {255, 255, 255, 0};

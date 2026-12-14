@@ -19,6 +19,9 @@
 # - Manueller Start im Schlafzustand (z. B. per ssh: python3 Bedienpult1.py, um die Ausgaben zu sehen):
 #   Der Watchdog erkennt die Instanz, gibt Display/Backlight frei und schaltet die Status-LED aus -
 #   wie beim Start über RESET_PIN. Nach dem Beenden (Strg+C) kehrt er in den Schlafzustand zurück.
+# - Herunterfahren im Schlafzustand: Drehregler-Taster (GPIO13) 5 s halten -> shutdown -h now.
+#   Während des Haltens blinkt die Status-LED. Läuft Bedienpult1.py, übernimmt es selbst den Taster.
+#   Einschalten danach nur per Stromreset.
 
 import os
 import signal
@@ -42,6 +45,11 @@ BACKLIGHT_PIN = 18
 BACKLIGHT_ACTIVE_HIGH = True  # True = HIGH schaltet das Backlight ein
 GPIOCHIP = 0                  # Pi Zero W: alle GPIOs liegen auf /dev/gpiochip0
 
+# Drehregler-Taster: im Schlafzustand 5 s halten = Pi herunterfahren
+ENCODER_BUTTON_PIN = 13
+SHUTDOWN_HOLD_SEC = 5.0
+SHUTDOWN_CMD = ["sudo", "-n", "/usr/sbin/shutdown", "-h", "now"]  # erlaubt per setup.sh (Schritt shutdown)
+
 # Status-LED: wird von setup.sh als Kernel-LED angelegt (dtoverlay gpio-led, label=bootled).
 # Schreibrechte für die Gruppe gpio kommen aus der udev-Regel, die setup.sh anlegt.
 STATUS_LED = "/sys/class/leds/bootled"
@@ -62,6 +70,13 @@ def set_status_led(mode: str):
 				f.write("1" if mode == "on" else "0")
 	except OSError as exc:
 		print(f"Status-LED konnte nicht gesetzt werden ({mode}): {exc} - setup.sh (Schritt bootled) ausgeführt?", flush=True)
+
+
+def force_backlight_off():
+	"""Backlight-Pin direkt auf AUS setzen, ohne ihn zu belegen. Ein freigegebener Pin wird zum
+	offenen Eingang, dann leuchtet das Backlight über den Pull-up des Display-Moduls."""
+	level = "dl" if BACKLIGHT_ACTIVE_HIGH else "dh"
+	subprocess.run(["/usr/bin/pinctrl", "set", str(BACKLIGHT_PIN), "op", level], check=False)
 
 
 def find_bedienpult_pids() -> list[int]:
@@ -101,6 +116,9 @@ class ProcessSupervisor:
 		self.awaiting_high_for_restart = False
 		self.backlight_handle: int | None = None  # lgpio-Handle, solange der Watchdog GPIO18 hält
 		self.manual_running = False  # True = im Schlafzustand wurde Bedienpult1.py manuell gestartet
+		self.button_handle: int | None = None  # lgpio-Handle, solange der Watchdog den Drehregler-Taster hält
+		self.button_down_since: float | None = None
+		self.shutting_down = False
 
 	def hold_backlight_off(self):
 		"""Backlight im Schlafzustand aktiv ausschalten (Pin gehört dann dem Watchdog).
@@ -133,6 +151,78 @@ class ProcessSupervisor:
 			lgpio.gpiochip_close(self.backlight_handle)
 			self.backlight_handle = None
 
+	def claim_button(self):
+		"""Drehregler-Taster im Schlafzustand übernehmen (lgpio direkt, damit er sich sauber freigeben lässt)."""
+		if self.button_handle is not None:
+			return
+		try:
+			handle = lgpio.gpiochip_open(GPIOCHIP)
+			try:
+				lgpio.gpio_claim_input(handle, ENCODER_BUTTON_PIN, lgpio.SET_PULL_UP)
+			except Exception:
+				lgpio.gpiochip_close(handle)
+				raise
+			self.button_handle = handle
+			self.button_down_since = None
+		except Exception as exc:
+			print(f"Drehregler-Taster (GPIO{ENCODER_BUTTON_PIN}) nicht verfügbar: {exc}", flush=True)
+
+	def release_button(self):
+		"""Taster freigeben, damit Bedienpult1.py ihn nutzen kann."""
+		if self.button_handle is None:
+			return
+		try:
+			lgpio.gpio_free(self.button_handle, ENCODER_BUTTON_PIN)
+		except Exception as exc:
+			print(f"Drehregler-Taster konnte nicht freigegeben werden: {exc}", flush=True)
+		finally:
+			lgpio.gpiochip_close(self.button_handle)
+			self.button_handle = None
+			self.button_down_since = None
+
+	def enter_sleep_hw(self):
+		"""Schlafzustand: Backlight aus halten, Taster übernehmen, Status-LED an."""
+		self.hold_backlight_off()
+		self.claim_button()
+		set_status_led("on")
+
+	def leave_sleep_hw(self):
+		"""Pins für Bedienpult1.py freigeben."""
+		self.release_button()
+		self.release_backlight()
+
+	def check_shutdown_button(self):
+		"""Im Schlafzustand: Taster SHUTDOWN_HOLD_SEC gehalten -> herunterfahren."""
+		with self.lock:
+			if self.button_handle is None or self.shutting_down:
+				return
+			try:
+				pressed = lgpio.gpio_read(self.button_handle, ENCODER_BUTTON_PIN) == 0
+			except Exception:
+				return
+			now = time.monotonic()
+			if not pressed:
+				if self.button_down_since is not None:
+					print("Herunterfahren abgebrochen (Taster losgelassen).", flush=True)
+					set_status_led("on")
+				self.button_down_since = None
+				return
+			if self.button_down_since is None:
+				self.button_down_since = now
+				print(f"Drehregler-Taster gedrückt – {SHUTDOWN_HOLD_SEC:.0f} s halten zum Herunterfahren.", flush=True)
+				set_status_led("blink")
+			elif now - self.button_down_since >= SHUTDOWN_HOLD_SEC:
+				self.shutting_down = True
+				print("Taster gehalten – fahre den Pi herunter.", flush=True)
+				force_backlight_off()
+				result = subprocess.run(SHUTDOWN_CMD, capture_output=True, text=True)
+				if result.returncode != 0:
+					self.shutting_down = False
+					self.button_down_since = None
+					set_status_led("on")
+					print(f"Herunterfahren nicht erlaubt ({result.stderr.strip()}) – "
+						  "einmal 'sudo ~/setup.sh shutdown' ausführen.", flush=True)
+
 	def is_sim_active(self) -> bool:
 		# Bei pull_up=True ist is_pressed True, wenn der Pin auf LOW (GND) liegt
 		return self.sim_button.is_pressed
@@ -143,7 +233,7 @@ class ProcessSupervisor:
 		sim_active = self.is_sim_active()
 		cmd = build_target_cmd(sim_active)
 		modus = "SIMULATION" if sim_active else "NORMAL"
-		self.release_backlight()
+		self.leave_sleep_hw()
 		set_status_led("off")
 		print(f"Starte Software ({modus}): {' '.join(cmd)}", flush=True)
 		self.proc = subprocess.Popen(cmd)
@@ -205,8 +295,7 @@ class ProcessSupervisor:
 			)
 			self.stop_all_bedienpult()
 			self.manual_running = False
-			self.hold_backlight_off()
-			set_status_led("on")
+			self.enter_sleep_hw()
 			self.awaiting_high_for_restart = True
 			print(f"Warte darauf, dass GPIO{RESET_PIN} wieder auf HIGH wechselt...", flush=True)
 
@@ -259,13 +348,12 @@ class ProcessSupervisor:
 			if running and not self.manual_running:
 				self.manual_running = True
 				print("Manuell gestartete Bedienpult-Software erkannt – gebe Display frei.", flush=True)
-				self.release_backlight()
+				self.leave_sleep_hw()
 				set_status_led("off")
 			elif not running and self.manual_running:
 				self.manual_running = False
 				print("Manuell gestartete Software beendet – zurück im Schlafzustand.", flush=True)
-				self.hold_backlight_off()
-				set_status_led("on")
+				self.enter_sleep_hw()
 
 
 def main():
@@ -278,8 +366,7 @@ def main():
 		# Falls GPIO23 beim Booten bereits auf LOW liegt, nicht sofort starten,
 		# sondern erst wenn der Pin auf HIGH wechselt
 		supervisor.awaiting_high_for_restart = True
-		supervisor.hold_backlight_off()
-		set_status_led("on")
+		supervisor.enter_sleep_hw()
 		print(
 			f"Hinweis: GPIO{RESET_PIN} liegt beim Start auf LOW – warte auf HIGH zum Starten.",
 			flush=True,
@@ -300,6 +387,7 @@ def main():
 			# Kurzes Intervall: Display muss freigegeben sein, bevor die manuell gestartete
 			# Software es initialisiert (deren Start dauert auf dem Pi Zero einige Sekunden)
 			supervisor.check_manual_instance()
+			supervisor.check_shutdown_button()
 			time.sleep(0.25)
 	except KeyboardInterrupt:
 		print("\nSupervisor wird beendet...", flush=True)
@@ -307,7 +395,8 @@ def main():
 		if supervisor.hold_timer is not None:
 			supervisor.hold_timer.cancel()
 		supervisor.stop_all_bedienpult()
-		supervisor.release_backlight()
+		supervisor.leave_sleep_hw()
+		force_backlight_off()  # auch beim Herunterfahren dunkel bleiben (endgültig: Skript aus setup.sh)
 		set_status_led("blink")  # Watchdog beendet (z. B. beim Herunterfahren)
 		taster.close()
 		sim_pin.close()

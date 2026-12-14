@@ -63,6 +63,8 @@ int main() {
 
     uint8_t rx_buffer[256];
     ScoreboardState current_state{};
+    uint32_t last_frame_ms = to_ms_since_boot(get_absolute_time()); // letztes gültiges Telegramm
+    bool outputs_on = false;                                         // Matrix/7-Segment zeigen gerade etwas
 
     while (true) {
         // --- Blink-Schleife im Sekundentakt ---
@@ -74,12 +76,24 @@ int main() {
             printf("Heartbeat - LED: %s\n", led_state ? "AN" : "AUS");
         }
 
+        // --- Keine gültigen Daten mehr (Pi aus/heruntergefahren, Netz weg): Anzeige aus ---
+        if (outputs_on && now_ms - last_frame_ms >= Config::UDP_TIMEOUT_MS) {
+            matrix.clear();
+            matrix.show();
+            SiebenSeg_clearDisplay();
+            outputs_on = false;
+            printf("Seit %lu ms keine UDP-Daten - Matrix und 7-Segment aus\n",
+                   static_cast<unsigned long>(Config::UDP_TIMEOUT_MS));
+        }
+
         // --- UDP-Telegramme abholen & verarbeiten ---
         size_t len = udp.receivePacket(rx_buffer, sizeof(rx_buffer));
         if (len > 0) {
             ScoreboardState new_state{};
             if (ProtocolParser::parse(rx_buffer, len, new_state)) {
                 current_state = new_state;
+                last_frame_ms = to_ms_since_boot(get_absolute_time());
+                outputs_on = current_state.aktiv;  // bei aktiv=0 ist die Anzeige ohnehin aus
 
                 // --- aktiv = 0: alle WS2812 LEDs (Matrix + 7-Segment) ausschalten ---
                 static bool last_aktiv = true;
