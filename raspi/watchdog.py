@@ -12,6 +12,10 @@
 #   neu gestartet.
 # - Im Schlafzustand (RESET_PIN LOW) ist das ILI9341 aus: Bedienpult1.py schaltet beim Beenden
 #   Display + Backlight ab, danach hält der Watchdog das Backlight (GPIO18) auf AUS.
+# - Status-LED (Boot-LED aus setup.sh, /sys/class/leds/bootled):
+#     blinkt  = Pi bootet (Kernel-Heartbeat) bzw. Watchdog wird beendet
+#     an      = Schlafzustand (RESET_PIN aktiv, Software gestoppt)
+#     aus     = Bedienpult1.py läuft
 
 import os
 import signal
@@ -34,6 +38,27 @@ HOLD_SECONDS = 2.0
 BACKLIGHT_PIN = 18
 BACKLIGHT_ACTIVE_HIGH = True  # True = HIGH schaltet das Backlight ein
 GPIOCHIP = 0                  # Pi Zero W: alle GPIOs liegen auf /dev/gpiochip0
+
+# Status-LED: wird von setup.sh als Kernel-LED angelegt (dtoverlay gpio-led, label=bootled).
+# Schreibrechte für die Gruppe gpio kommen aus der udev-Regel, die setup.sh anlegt.
+STATUS_LED = "/sys/class/leds/bootled"
+
+
+def set_status_led(mode: str):
+	"""mode: 'on', 'off' oder 'blink'. Fehlt die LED, passiert nichts."""
+	if not os.path.isdir(STATUS_LED):
+		return
+	try:
+		if mode == "blink":
+			with open(f"{STATUS_LED}/trigger", "w") as f:
+				f.write("heartbeat")
+		else:
+			with open(f"{STATUS_LED}/trigger", "w") as f:
+				f.write("none")
+			with open(f"{STATUS_LED}/brightness", "w") as f:
+				f.write("1" if mode == "on" else "0")
+	except OSError as exc:
+		print(f"Status-LED konnte nicht gesetzt werden ({mode}): {exc} - setup.sh (Schritt bootled) ausgeführt?", flush=True)
 
 
 def build_target_cmd(sim_active: bool) -> list[str]:
@@ -94,6 +119,7 @@ class ProcessSupervisor:
 		cmd = build_target_cmd(sim_active)
 		modus = "SIMULATION" if sim_active else "NORMAL"
 		self.release_backlight()
+		set_status_led("off")
 		print(f"Starte Software ({modus}): {' '.join(cmd)}", flush=True)
 		self.proc = subprocess.Popen(cmd)
 
@@ -165,6 +191,7 @@ class ProcessSupervisor:
 			)
 			self.stop_all_bedienpult()
 			self.hold_backlight_off()
+			set_status_led("on")
 			self.awaiting_high_for_restart = True
 			print(f"Warte darauf, dass GPIO{RESET_PIN} wieder auf HIGH wechselt...", flush=True)
 
@@ -212,6 +239,7 @@ def main():
 		# sondern erst wenn der Pin auf HIGH wechselt
 		supervisor.awaiting_high_for_restart = True
 		supervisor.hold_backlight_off()
+		set_status_led("on")
 		print(
 			f"Hinweis: GPIO{RESET_PIN} liegt beim Start auf LOW – warte auf HIGH zum Starten.",
 			flush=True,
@@ -221,6 +249,11 @@ def main():
 
 	taster.when_pressed = supervisor.on_pin_low
 	taster.when_released = supervisor.on_pin_high
+
+	# systemctl stop / Herunterfahren sendet SIGTERM -> wie Strg+C behandeln, damit finally läuft
+	def _on_sigterm(signum, frame):
+		raise SystemExit(0)
+	signal.signal(signal.SIGTERM, _on_sigterm)
 
 	try:
 		while True:
@@ -232,6 +265,7 @@ def main():
 			supervisor.hold_timer.cancel()
 		supervisor.stop_all_bedienpult()
 		supervisor.release_backlight()
+		set_status_led("blink")  # Watchdog beendet (z. B. beim Herunterfahren)
 		taster.close()
 		sim_pin.close()
 

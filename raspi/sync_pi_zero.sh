@@ -95,6 +95,8 @@ RSYNC_OPTS=(
     --update
     --modify-window=2
     --exclude=".*"
+    --exclude="Panel32x16/"   # Git-Klon von setup.sh auf dem Pi
+    --exclude="backup/"       # Sicherungen von setup.sh auf dem Pi
     --include="*/"
     --include="*.py"
     --include="*.json" 

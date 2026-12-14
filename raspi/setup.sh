@@ -70,7 +70,7 @@ OPTIONAL_STEPS=(testtools)
 declare -A STEP_INFO=(
 	[packages]="apt-Pakete installieren (git, i2c-tools, Python-Bibliotheken, Schriften)"
 	[interfaces]="I2C und SPI einschalten, Benutzer in die Gruppen gpio/i2c/spi"
-	[bootled]="Boot-LED an GPIO ${BOOT_LED_GPIO} (blinkt ab Kernel-Start) in config.txt"
+	[bootled]="Status-LED an GPIO ${BOOT_LED_GPIO}: blinkt beim Booten, an = Schlaf, aus = Software läuft"
 	[python]="Python-Pakete per pip: ${PIP_PACKAGES[*]}"
 	[software]="Software aus GitHub laden (${REPO_BRANCH}) und nach ${DEPLOY_DIR} kopieren"
 	[service]="Autostart-Dienst ${SERVICE_NAME} (watchdog.py) einrichten"
@@ -187,9 +187,27 @@ step_bootled() {
 		((BOOT_LED_GPIO != used)) \
 			|| die "GPIO ${BOOT_LED_GPIO} ist schon belegt. Frei sind z. B. 5, 6, 12, 16."
 	done
-	# Später aus der Software steuerbar über /sys/class/leds/bootled/
+	# Blinkt ab Kernel-Start; danach steuert watchdog.py sie über /sys/class/leds/bootled/
 	config_txt_block bootled \
 		"dtoverlay=gpio-led,gpio=${BOOT_LED_GPIO},label=bootled,trigger=heartbeat"
+
+	# Die LED-Dateien gehören root. Damit watchdog.py (läuft als ${PI_USER}) sie schalten
+	# darf, bekommt die Gruppe gpio per udev-Regel Schreibrechte.
+	local rule="/etc/udev/rules.d/99-bootled.rules"
+	local rule_content='SUBSYSTEM=="leds", KERNEL=="bootled", ACTION=="add", RUN+="/bin/chgrp gpio /sys%p/brightness /sys%p/trigger", RUN+="/bin/chmod g+w /sys%p/brightness /sys%p/trigger"'
+	if [[ -f "$rule" && "$(cat "$rule")" == "$rule_content" ]]; then
+		ok "udev-Regel für die Boot-LED ist aktuell."
+	else
+		printf '%s\n' "$rule_content" > "$rule"
+		udevadm control --reload-rules
+		ok "udev-Regel geschrieben: ${rule}"
+	fi
+	# Sofort anwenden, falls die LED schon existiert (sonst greift die Regel beim nächsten Boot)
+	if [[ -d /sys/class/leds/bootled ]]; then
+		udevadm trigger --action=add --subsystem-match=leds --sysname-match=bootled
+		udevadm settle
+		ok "Schreibrechte für die Gruppe gpio auf /sys/class/leds/bootled gesetzt."
+	fi
 }
 
 step_python() {
