@@ -44,10 +44,10 @@ RESET_CONFIRM_TIMEOUT_SEC = 10  # Rückfrage "Spiel zurücksetzen?" verfällt na
 BUTTON_MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tasten.json")
 BUTTON_NAMES = {
 	"clock_run":  "Spielzeit RUN/PAUSE",
-	"pen1_1":     "Strafzeit Team 1 - Taster 1",
-	"pen1_2":     "Strafzeit Team 1 - Taster 2",
-	"pen2_1":     "Strafzeit Team 2 - Taster 1",
-	"pen2_2":     "Strafzeit Team 2 - Taster 2",
+	"pen1_1":     "Strafzeit links (Team 1) - Taster 1",
+	"pen1_2":     "Strafzeit links (Team 1) - Taster 2",
+	"pen2_1":     "Strafzeit rechts (Team 2) - Taster 1",
+	"pen2_2":     "Strafzeit rechts (Team 2) - Taster 2",
 	"shot_reset": "Shot Clock RESET",
 	"shot_run":   "Shot Clock RUN/PAUSE",
 }
@@ -825,6 +825,15 @@ class DisplayManager:
 PENALTY_KEYS = ("pen1_1", "pen1_2", "pen2_1", "pen2_2")
 
 
+def penalty_target(controller: ScoreboardController, key: str):
+	"""Strafzeit-Taster -> (Team, Platz). Die Taster "pen1_*" sitzen auf der Seite von Team 1
+	(links), "pen2_*" auf der Seite von Team 2. Nach dem Seitentausch gehört die linke Seite
+	Team 2 - die Taster wechseln dann wie Display und Panel mit."""
+	side, slot = int(key[3]), int(key[5])
+	team = (3 - side) if controller.sides_swapped else side
+	return team, slot
+
+
 def handle_hardware_inputs(panel: ButtonPanel, controller: ScoreboardController, ui: dict):
 	"""Taster am Expander auswerten. Alle Taster wirken nur in Phase 2 und 4 (Halbzeiten).
 	Strafzeit-Taster: Druck startet die Strafzeit (90 s); läuft sie schon, löscht 1 s Halten sie."""
@@ -837,7 +846,7 @@ def handle_hardware_inputs(panel: ButtonPanel, controller: ScoreboardController,
 			clear_armed.discard(key)                  # vor Ablauf losgelassen
 		elif panel.held_seconds(key) >= PENALTY_CLEAR_HOLD_SEC:
 			clear_armed.discard(key)
-			controller.clear_penalty(int(key[3]), int(key[5]))
+			controller.clear_penalty(*penalty_target(controller, key))
 
 	if not pressed:
 		return
@@ -849,7 +858,7 @@ def handle_hardware_inputs(panel: ButtonPanel, controller: ScoreboardController,
 		if key == "clock_run":
 			controller.toggle_start_stop()
 		elif key in PENALTY_KEYS:
-			team, slot = int(key[3]), int(key[5])
+			team, slot = penalty_target(controller, key)
 			if controller.penalty_remaining(team, slot) > 0:
 				clear_armed.add(key)                   # erst nach 1 s Halten löschen
 				print(f"[LOG] Strafzeit Team {team}/{slot} läuft - {PENALTY_CLEAR_HOLD_SEC:.0f} s halten zum Löschen.")
@@ -865,19 +874,17 @@ def handle_hardware_inputs(panel: ButtonPanel, controller: ScoreboardController,
 def button_led_states(controller: ScoreboardController, ui: dict) -> dict:
 	"""LED-Verhalten der Taster:
 	  Spielzeit RUN/PAUSE : leuchtet, wenn die Zeit läuft; blinkt, wenn gestoppt / nicht gestartet
-	  Strafzeiten         : leuchten, solange die Strafzeit läuft
+	  Strafzeiten         : leuchten, solange die Strafzeit läuft (Seitentausch beachtet)
 	  Shot Clock RESET    : leuchtet kurz nach einem Reset
 	  Shot Clock RUN/PAUSE: blinkt, solange sie zählt; leuchtet bei PAUSE (auch wenn die Spielzeit steht)
 	Außerhalb der Halbzeiten (Phase 1, 3, 5) sind Spielzeit- und Shot-Clock-LEDs aus."""
 	now = time.monotonic()
 	blink = int(now / LED_BLINK_HALF_PERIOD_SEC) % 2 == 0
 	in_game = controller.phase in GAME_PHASES
+	pen = {key: controller.penalty_remaining(*penalty_target(controller, key)) > 0 for key in PENALTY_KEYS}
 	return {
 		"clock_run":  in_game and (controller.is_running or blink),
-		"pen1_1":     controller.penalty_team1_1 > 0,
-		"pen1_2":     controller.penalty_team1_2 > 0,
-		"pen2_1":     controller.penalty_team2_1 > 0,
-		"pen2_2":     controller.penalty_team2_2 > 0,
+		**pen,
 		"shot_reset": now < ui.get("shot_reset_flash_until", 0.0),
 		"shot_run":   in_game and (blink if controller.shot_ticking else True),
 	}

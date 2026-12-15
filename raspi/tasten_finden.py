@@ -31,10 +31,10 @@ OUTFILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tasten.json"
 # Reihenfolge der Abfrage: (Schlüssel in tasten.json, Text für den Bediener)
 BUTTONS = [
 	("clock_run",  "Spielzeit RUN/PAUSE"),
-	("pen1_1",     "Strafzeit Team 1 - Taster 1"),
-	("pen1_2",     "Strafzeit Team 1 - Taster 2"),
-	("pen2_1",     "Strafzeit Team 2 - Taster 1"),
-	("pen2_2",     "Strafzeit Team 2 - Taster 2"),
+	("pen1_1",     "Strafzeit links (Team 1) - Taster 1"),
+	("pen1_2",     "Strafzeit links (Team 1) - Taster 2"),
+	("pen2_1",     "Strafzeit rechts (Team 2) - Taster 1"),
+	("pen2_2",     "Strafzeit rechts (Team 2) - Taster 2"),
 	("shot_reset", "Shot Clock RESET"),
 	("shot_run",   "Shot Clock RUN/PAUSE"),
 ]
