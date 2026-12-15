@@ -39,6 +39,24 @@ SIDE_SWAP_MODE = "manual"
 
 RESET_CONFIRM_TIMEOUT_SEC = 10  # Rückfrage "Spiel zurücksetzen?" verfällt nach dieser Zeit
 
+# --- Taster am I/O-Expander (Port A = Taster, Port B = Taster-LEDs) ---
+# Belegung kommt aus tasten.json (erzeugt von tasten_finden.py) - nach Umverdrahtung dort neu erkennen
+BUTTON_MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tasten.json")
+BUTTON_NAMES = {
+	"clock_run":  "Spielzeit RUN/PAUSE",
+	"pen1_1":     "Strafzeit Team 1 - Taster 1",
+	"pen1_2":     "Strafzeit Team 1 - Taster 2",
+	"pen2_1":     "Strafzeit Team 2 - Taster 1",
+	"pen2_2":     "Strafzeit Team 2 - Taster 2",
+	"shot_reset": "Shot Clock RESET",
+	"shot_run":   "Shot Clock RUN/PAUSE",
+}
+PENALTY_SEC = 90                 # Dauer einer Strafzeit
+PENALTY_CLEAR_HOLD_SEC = 1.0     # Strafzeit-Taster bei laufender Strafzeit so lange halten -> Strafzeit gelöscht
+SHOT_CLOCK_SEC = 60              # Shot Clock nach RESET
+LED_BLINK_HALF_PERIOD_SEC = 0.5  # Taster-LEDs blinken mit 1 Hz
+SHOT_RESET_FLASH_SEC = 0.3       # RESET-LED leuchtet kurz zur Bestätigung
+
 # --- Herunterfahren: Drehregler-Taster lange halten ---
 SHUTDOWN_HOLD_SEC = 5.0          # so lange halten -> Pi fährt herunter
 SHUTDOWN_COUNTDOWN_AFTER_SEC = 1.0  # ab hier Countdown auf dem Display; kürzere Drücke zählen als normaler Druck
@@ -133,6 +151,124 @@ class MCP23017Controller:
 			self.bus.write_byte_data(self.addresses[device_index], self.OLATB, value)
 		except Exception as e:
 			print(f"Fehler beim Schreiben auf Port B: {e}")
+
+
+class ButtonPanel:
+	"""Taster und Taster-LEDs laut tasten.json. poll() liefert die neu gedrückten Taster
+	(fallende Flanke), set_leds() schaltet die LEDs (nur bei Änderung auf den Bus)."""
+
+	def __init__(self, path=BUTTON_MAP_FILE):
+		self.buttons = {}            # key -> (addr, bit)
+		self.leds = {}               # key -> (addr, bit)
+		self.active_low = False
+		try:
+			with open(path, encoding="utf-8") as f:
+				data = json.load(f)
+			self.active_low = bool(data.get("leds_active_low", False))
+			for key, e in data.get("buttons", {}).items():
+				self.buttons[key] = (int(e["addr"], 16), int(e["bit"]))
+				if "led_addr" in e:
+					self.leds[key] = (int(e["led_addr"], 16), int(e["led_bit"]))
+		except FileNotFoundError:
+			print(f"Hinweis: {path} fehlt - Taster ohne Funktion. Mit 'python3 tasten_finden.py' erkennen.")
+		except (OSError, ValueError, KeyError) as e:
+			print(f"Fehler in {path}: {e} - Taster ohne Funktion.")
+		missing = [BUTTON_NAMES[k] for k in BUTTON_NAMES if k not in self.buttons]
+		if self.buttons and missing:
+			print("Hinweis: nicht belegte Taster: " + ", ".join(missing))
+		addrs = sorted({a for a, _ in self.buttons.values()} | {a for a, _ in self.leds.values()}) or [0x27]
+		self.mcp = MCP23017Controller(bus_id=1, addresses=addrs)
+		self.index = {a: i for i, a in enumerate(addrs)}
+		self.bus_ok = True           # False = Expander antwortet unplausibel (I2C-Bus gestört)
+		self.last_fault_msg = 0.0
+		self.last_reinit = 0.0
+		self.last_ports = self.read_ports() or {a: 0xFF for a in self.index}
+		self.candidate = dict(self.last_ports)  # Entprellung: neuer Zustand muss zweimal gleich gelesen werden
+		self.down_since = {}         # key -> Zeitpunkt des Drückens (solange gedrückt)
+		self.led_out = {}            # addr -> zuletzt geschriebener Port-B-Wert
+		self.set_leds({})
+
+	def read_ports(self):
+		"""Port A aller Expander lesen. Plausibilitätsprüfung: IODIRA muss 0xFF sein (alles Eingänge).
+		Liest der Bus Unsinn (z. B. SDA hängt auf LOW -> alles 0x00), wird None geliefert."""
+		ports = {}
+		try:
+			for a, i in self.index.items():
+				if self.mcp.bus.read_byte_data(a, MCP23017Controller.IODIRA) != 0xFF:
+					raise OSError(f"0x{a:02X}: IODIRA unplausibel")
+				ports[a] = self.mcp.bus.read_byte_data(a, MCP23017Controller.GPIOA)
+		except Exception as e:
+			self._fault(e)
+			return None
+		if not self.bus_ok:
+			print("[IO] Expander antwortet wieder plausibel - Taster aktiv.")
+			self.bus_ok = True
+			self.led_out = {}        # LEDs neu schreiben
+		return ports
+
+	def _fault(self, err):
+		now = time.monotonic()
+		if self.bus_ok or now - self.last_fault_msg > 10:
+			print(f"[IO] FEHLER Taster-Expander ({err}) - Taster gesperrt. I2C-Verkabelung/Stromversorgung prüfen.")
+			self.last_fault_msg = now
+		self.bus_ok = False
+		self.down_since.clear()
+		if now - self.last_reinit > 2:   # Expander alle 2 s neu konfigurieren (falls er einen Reset hatte)
+			self.last_reinit = now
+			try:
+				for a in self.index:
+					self.mcp.bus.write_byte_data(a, MCP23017Controller.IODIRA, 0xFF)
+					self.mcp.bus.write_byte_data(a, MCP23017Controller.GPPUA, 0xFF)
+					self.mcp.bus.write_byte_data(a, MCP23017Controller.IODIRB, 0x00)
+			except Exception:
+				pass
+
+	def poll(self) -> set:
+		"""Neu gedrückte Taster seit dem letzten Aufruf (Taster schalten gegen GND).
+		Ein neuer Zustand zählt erst, wenn er zweimal hintereinander gleich gelesen wurde."""
+		ports = self.read_ports()
+		if ports is None:
+			return set()
+		if ports != self.candidate:
+			self.candidate = ports
+			return set()
+		pressed = set()
+		now = time.monotonic()
+		for key, (addr, bit) in self.buttons.items():
+			mask = 1 << bit
+			if self.last_ports[addr] & mask and not ports[addr] & mask:
+				pressed.add(key)
+				self.down_since[key] = now
+			elif ports[addr] & mask:
+				self.down_since.pop(key, None)
+		for addr, value in ports.items():
+			if value != self.last_ports[addr]:
+				print(f"[IO] 0x{addr:02X} Port A: {value:08b}")
+		self.last_ports = ports
+		return pressed
+
+	def held_seconds(self, key) -> float:
+		"""Wie lange der Taster schon gedrückt ist (0 = nicht gedrückt)."""
+		start = self.down_since.get(key)
+		return time.monotonic() - start if start is not None else 0.0
+
+	def set_leds(self, states: dict):
+		"""states: key -> True/False. Nicht genannte LEDs sind aus."""
+		values = {a: 0 for a in self.index}
+		for key, on in states.items():
+			if on and key in self.leds:
+				addr, bit = self.leds[key]
+				values[addr] |= 1 << bit
+		if not self.bus_ok:
+			return
+		for addr, value in values.items():
+			out = (~value & 0xFF) if self.active_low else value
+			if self.led_out.get(addr) != out:
+				self.mcp.write_port_b(out, self.index[addr])
+				self.led_out[addr] = out
+
+	def off(self):
+		self.set_leds({})
 
 
 class PhaseLeds:
@@ -341,6 +477,10 @@ class ScoreboardController:
 		self.penalty_team2_1 = 0
 		self.penalty_team2_2 = 0
 
+		# Shot Clock (vorerst nur Bedienpult/ILI, noch nicht im Telegramm)
+		self.shot_clock = SHOT_CLOCK_SEC
+		self.shot_running = False
+
 		# Flag für Simulationsmodus
 		self.simulation_active = False
 		self.last_tick = time.time()
@@ -373,6 +513,8 @@ class ScoreboardController:
 		self.penalty_team1_2 = 0
 		self.penalty_team2_1 = 0
 		self.penalty_team2_2 = 0
+		self.shot_clock = SHOT_CLOCK_SEC
+		self.shot_running = False
 		print("[LOG] Spielstand und Uhrzeit zurückgesetzt.")
 
 	def set_phase(self, new_phase: int, source: str = ""):
@@ -393,6 +535,9 @@ class ScoreboardController:
 			self.phase = new_phase
 			self.is_running = False
 			self.is_timeout = False
+			self.shot_running = False
+			if new_phase in (PHASE_FIRST_HALF, PHASE_SECOND_HALF):
+				self.shot_clock = SHOT_CLOCK_SEC
 			if new_phase == PHASE_FIRST_HALF:
 				self.current_half = 1
 				self.time_remaining = self.game_duration_sec
@@ -421,6 +566,7 @@ class ScoreboardController:
 		"phase", "score_team1", "score_team2", "time_remaining", "current_half",
 		"is_timeout", "game_duration_sec", "sides_swapped", "game_started", "game_finished",
 		"penalty_team1_1", "penalty_team1_2", "penalty_team2_1", "penalty_team2_2",
+		"shot_clock", "shot_running",
 	)
 
 	def state_dict(self) -> dict:
@@ -504,6 +650,35 @@ class ScoreboardController:
 			self.penalty_team2_2 = duration
 		print(f"[LOG] Strafzeit für Team 2 aktiviert ({duration}s).")
 
+	def penalty_remaining(self, team: int, slot: int) -> int:
+		return getattr(self, f"penalty_team{team}_{slot}")
+
+	def trigger_penalty(self, team: int, slot: int):
+		"""Strafzeit an einem bestimmten Platz (Team 1/2, Taster 1/2) starten."""
+		setattr(self, f"penalty_team{team}_{slot}", PENALTY_SEC)
+		print(f"[LOG] Strafzeit Team {team}/{slot} aktiviert ({PENALTY_SEC}s).")
+
+	def clear_penalty(self, team: int, slot: int):
+		"""Laufende Strafzeit vorzeitig beenden (Taster 1 s halten)."""
+		setattr(self, f"penalty_team{team}_{slot}", 0)
+		print(f"[LOG] Strafzeit Team {team}/{slot} gelöscht.")
+
+	@property
+	def shot_ticking(self) -> bool:
+		"""Shot Clock zählt gerade wirklich (RUN und Spielzeit läuft, kein Timeout)."""
+		return self.shot_running and self.is_running and not self.is_timeout and self.shot_clock > 0
+
+	def shot_clock_reset(self):
+		self.shot_clock = SHOT_CLOCK_SEC
+		print(f"[LOG] Shot Clock zurückgesetzt ({SHOT_CLOCK_SEC}s).")
+
+	def toggle_shot_clock(self):
+		if not self.shot_running and self.shot_clock == 0:
+			print("[LOG] Shot Clock steht auf 0 - erst RESET.")
+			return
+		self.shot_running = not self.shot_running
+		print(f"[LOG] Shot Clock {'RUN' if self.shot_running else 'PAUSE'}.")
+
 	def update(self):
 		"""Aktualisiert Spielzeit und Strafzeiten sekündlich im Hintergrund."""
 		"""Aktualisiert Spielzeit und Strafzeiten sekündlich (skaliert mit time_scale)."""
@@ -530,6 +705,13 @@ class ScoreboardController:
 			self.penalty_team1_2 = max(0, self.penalty_team1_2 - int_delta)
 			self.penalty_team2_1 = max(0, self.penalty_team2_1 - int_delta)
 			self.penalty_team2_2 = max(0, self.penalty_team2_2 - int_delta)
+
+			# Shot Clock läuft nur zusammen mit der Spielzeit
+			if self.shot_running and self.shot_clock > 0:
+				self.shot_clock = max(0, self.shot_clock - int_delta)
+				if self.shot_clock == 0:
+					self.shot_running = False
+					print("[LOG] Shot Clock abgelaufen!")
 
 class DisplayManager:
 	"""Verwaltet das Rendering auf dem ILI9341 TFT-Grafikdisplay via luma.lcd[cite: 5]."""
@@ -624,6 +806,15 @@ class DisplayManager:
 			draw.text((15, 200), f"{pen[left_team][1]}s", fill="white", font=self.font_mid)
 			draw.text((220, 200), f"{pen[right_team][1]}s", fill="white", font=self.font_mid)
 
+			# Shot Clock unten in der Mitte (cyan = läuft, weiß = Pause, rot = abgelaufen)
+			shot_color = "red" if controller.shot_clock == 0 else ("cyan" if controller.shot_ticking else "white")
+			label = "SHOT" if controller.shot_ticking else "SHOT II"
+			draw.text((160 - draw.textlength(label, font=self.font_small) / 2, 176), label,
+					  fill=shot_color, font=self.font_small)
+			shot_str = f"{controller.shot_clock:02d}"
+			draw.text((160 - draw.textlength(shot_str, font=self.font_mid) / 2, 192), shot_str,
+					  fill=shot_color, font=self.font_mid)
+
 			# Rückfrage (Zurücksetzen / Toranzeige tauschen) als Kasten über allem
 			if prompt:
 				draw.rectangle((8, 60, 312, 180), fill="black", outline="yellow", width=3)
@@ -631,62 +822,72 @@ class DisplayManager:
 				for i, line in enumerate(prompt[1:]):
 					draw.text((20, 110 + i * 25), line, fill="white", font=self.font_small if i else self.font_mid)
 
-def handle_hardware_inputs(mcp: MCP23017Controller, controller: ScoreboardController, last_state: int):
-	"""Liest Port A des MCP23017 aus und erkennt fallende Flanken (Taster gedrückt gegen GND)."""
-	current_state = mcp.read_port_a(0)
-	# Nur bei Änderung ausgeben, damit das Terminal für Eingaben (z. B. LED_bright 2) frei bleibt
-	if current_state != last_state:
-		print(f"[IO] Port A: {current_state} ({current_state:08b})")
-	# Flankenerkennung: Bit war vorher HIGH (1) und ist jetzt LOW (0)
-	changed = current_state ^ last_state
-	pressed = changed & ~current_state
+PENALTY_KEYS = ("pen1_1", "pen1_2", "pen2_1", "pen2_2")
 
-	if pressed != 0:
-		# Spieltaster (Start/Stop, Tore, Timeout, Strafen) wirken nur in Phase 2 und 4
-		GAME_BUTTONS = (1 << 7) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6)
-		if controller.phase not in GAME_PHASES and pressed & GAME_BUTTONS:
-			print(f"[LOG] Taster gesperrt in Phase {controller.phase} ({PHASE_NAMES[controller.phase]}).")
-			pressed &= ~GAME_BUTTONS
 
-		# Bit 7: Start/Stop-Taster
-		if pressed & (1 << 7):
+def handle_hardware_inputs(panel: ButtonPanel, controller: ScoreboardController, ui: dict):
+	"""Taster am Expander auswerten. Alle Taster wirken nur in Phase 2 und 4 (Halbzeiten).
+	Strafzeit-Taster: Druck startet die Strafzeit (90 s); läuft sie schon, löscht 1 s Halten sie."""
+	pressed = panel.poll()
+	clear_armed = ui.setdefault("penalty_clear_armed", set())
+
+	# Halten eines Strafzeit-Tasters bei laufender Strafzeit -> Strafzeit löschen
+	for key in list(clear_armed):
+		if panel.held_seconds(key) == 0.0:
+			clear_armed.discard(key)                  # vor Ablauf losgelassen
+		elif panel.held_seconds(key) >= PENALTY_CLEAR_HOLD_SEC:
+			clear_armed.discard(key)
+			controller.clear_penalty(int(key[3]), int(key[5]))
+
+	if not pressed:
+		return
+	if controller.phase not in GAME_PHASES:
+		names = ", ".join(BUTTON_NAMES.get(k, k) for k in sorted(pressed))
+		print(f"[LOG] Taster gesperrt in Phase {controller.phase} ({PHASE_NAMES[controller.phase]}): {names}")
+		return
+	for key in sorted(pressed):
+		if key == "clock_run":
 			controller.toggle_start_stop()
-
-		# Bit 1: Spiel-Reset-Taster -> komplettes Zurücksetzen (Phase 1), nur bei gestoppter Uhr
-		if pressed & (1 << 1):
-			if controller.is_running:
-				print("[LOG] Reset gesperrt: Uhr läuft.")
+		elif key in PENALTY_KEYS:
+			team, slot = int(key[3]), int(key[5])
+			if controller.penalty_remaining(team, slot) > 0:
+				clear_armed.add(key)                   # erst nach 1 s Halten löschen
+				print(f"[LOG] Strafzeit Team {team}/{slot} läuft - {PENALTY_CLEAR_HOLD_SEC:.0f} s halten zum Löschen.")
 			else:
-				controller.set_phase(PHASE_PREP, "Reset-Taster")
+				controller.trigger_penalty(team, slot)
+		elif key == "shot_reset":
+			controller.shot_clock_reset()
+			ui["shot_reset_flash_until"] = time.monotonic() + SHOT_RESET_FLASH_SEC
+		elif key == "shot_run":
+			controller.toggle_shot_clock()
 
-		# Bit 2: Tor Mannschaft 1
-		if pressed & (1 << 2):
-			controller.goal_team1()
 
-		# Bit 3: Tor Mannschaft 2
-		if pressed & (1 << 3):
-			controller.goal_team2()
-
-		# Bit 4: Timeout-Taster[cite: 3, 7]
-		if pressed & (1 << 4):
-			controller.toggle_timeout()
-
-		# Bit 5: Strafzeit Mannschaft 1[cite: 3]
-		if pressed & (1 << 5):
-			controller.trigger_penalty_team1()
-
-		# Bit 6: Strafzeit Mannschaft 2[cite: 3]
-		if pressed & (1 << 6):
-			controller.trigger_penalty_team2()
-
-	return current_state
-
+def button_led_states(controller: ScoreboardController, ui: dict) -> dict:
+	"""LED-Verhalten der Taster:
+	  Spielzeit RUN/PAUSE : leuchtet, wenn die Zeit läuft; blinkt, wenn gestoppt / nicht gestartet
+	  Strafzeiten         : leuchten, solange die Strafzeit läuft
+	  Shot Clock RESET    : leuchtet kurz nach einem Reset
+	  Shot Clock RUN/PAUSE: blinkt, solange sie zählt; leuchtet bei PAUSE (auch wenn die Spielzeit steht)
+	Außerhalb der Halbzeiten (Phase 1, 3, 5) sind Spielzeit- und Shot-Clock-LEDs aus."""
+	now = time.monotonic()
+	blink = int(now / LED_BLINK_HALF_PERIOD_SEC) % 2 == 0
+	in_game = controller.phase in GAME_PHASES
+	return {
+		"clock_run":  in_game and (controller.is_running or blink),
+		"pen1_1":     controller.penalty_team1_1 > 0,
+		"pen1_2":     controller.penalty_team1_2 > 0,
+		"pen2_1":     controller.penalty_team2_1 > 0,
+		"pen2_2":     controller.penalty_team2_2 > 0,
+		"shot_reset": now < ui.get("shot_reset_flash_until", 0.0),
+		"shot_run":   in_game and (blink if controller.shot_ticking else True),
+	}
 
 
 def main(sim_file=None):
 	print("Starte Kanu-Polo Bedienpult (mit GPIO/MCP23017 Support)...")
 
-	mcp = MCP23017Controller(bus_id=1, addresses=[0x27])
+	panel = ButtonPanel()
+	button_ui = {}   # z. B. Zeitpunkt für das kurze Aufleuchten der Shot-Clock-RESET-LED
 	phase_leds = PhaseLeds()
 	encoder = PhaseEncoder()
 	controller = ScoreboardController(game_duration_minutes=7)
@@ -718,8 +919,6 @@ def main(sim_file=None):
 		raise SystemExit(0)
 	signal.signal(signal.SIGTERM, _on_sigterm)
 
-	last_port_state = mcp.read_port_a(0)
-
 	try:
 		while True:
 			# 1. Spiellogik aktualisieren
@@ -738,10 +937,10 @@ def main(sim_file=None):
 
 			# 3. Hardware-Eingänge
 			if not controller.simulation_active:
-				last_port_state = handle_hardware_inputs(mcp, controller, last_port_state)
+				handle_hardware_inputs(panel, controller, button_ui)
 			else:
 				# Zustand mitlesen, damit nach der Simulation keine "Phantom-Flanken" entstehen
-				last_port_state = mcp.read_port_a(0)
+				panel.poll()
 
 			# 3b. Drehgeber: Phase wechseln und Rückfragen (nicht in der Simulation, nicht bei laufender Uhr)
 			steps, pressed = encoder.take()
@@ -754,8 +953,7 @@ def main(sim_file=None):
 					print("[LOG] Phasenwechsel gesperrt: Uhr läuft.")
 
 			# 4. Taster-LEDs und Phasen-LEDs
-			led_mask = 0x01 if not controller.is_running else 0x00
-			mcp.write_port_b(led_mask, 0)
+			panel.set_leds(button_led_states(controller, button_ui))
 			phase_leds.show(controller.phase)
 
 			# 4b. Spielzustand im RAM sichern (nur bei Änderung)
@@ -787,6 +985,7 @@ def main(sim_file=None):
 		udp_sender.stop_and_blank()  # Panel-LEDs (Matrix + 7-Segment) ausschalten
 		display.shutdown()
 		phase_leds.show(0)           # Phasen-LEDs aus
+		panel.off()                  # Taster-LEDs aus
 		encoder.close()
 		GPIO.cleanup()
 		print("GPIOs freigegeben.")

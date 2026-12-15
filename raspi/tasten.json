@@ -1,0 +1,41 @@
+{
+  "leds_active_low": false,
+  "buttons": {
+    "clock_run": {
+      "addr": "0x27",
+      "bit": 7,
+      "led_addr": "0x27",
+      "led_bit": 7
+    },
+    "pen1_2": {
+      "addr": "0x27",
+      "bit": 3,
+      "led_addr": "0x27",
+      "led_bit": 3
+    },
+    "pen2_1": {
+      "addr": "0x27",
+      "bit": 2,
+      "led_addr": "0x27",
+      "led_bit": 2
+    },
+    "pen2_2": {
+      "addr": "0x27",
+      "bit": 1,
+      "led_addr": "0x27",
+      "led_bit": 1
+    },
+    "shot_reset": {
+      "addr": "0x27",
+      "bit": 5,
+      "led_addr": "0x27",
+      "led_bit": 5
+    },
+    "shot_run": {
+      "addr": "0x27",
+      "bit": 6,
+      "led_addr": "0x27",
+      "led_bit": 6
+    }
+  }
+}
