@@ -1,6 +1,7 @@
 #include "siebenSeg.hpp"
 #include "config.hpp"
 #include "ws2812.pio.h"
+#include "siebenSeg_test.hpp"   // SIEBENSEG_TEST
 #include "pico/stdlib.h"
 #include <cstring>
 
@@ -49,6 +50,8 @@ uint     g_sm          = 0;
 bool     g_initialized = false;
 uint8_t  g_level       = Config::DEFAULT_BRIGHT_LEVEL; // 0..9 (9 = 100 %)
 uint32_t g_fb[NUM_TOTAL_LEDS] = {0};
+uint8_t  g_mask = 0;   // zuletzt angeforderte Segmente
+bool     g_timeout = false;   // false = grün, true = rot (nur je eine Farbe: spart Strom gegenüber Weiß)
 
 uint32_t packScaledGrb(uint8_t r, uint8_t g, uint8_t b, uint8_t percent) {
 	const uint16_t scale = static_cast<uint16_t>(percent) * 255U / 100U;
@@ -62,7 +65,7 @@ uint32_t packScaledGrb(uint8_t r, uint8_t g, uint8_t b, uint8_t percent) {
 
 void setSegmentState(uint8_t seg_idx, bool active, uint8_t percent) {
 	if (seg_idx >= NUM_SEGMENTS) return;
-	const uint32_t grb = active ? packScaledGrb(255, 255, 255, percent) : 0U;
+	const uint32_t grb = active ? packScaledGrb(g_timeout ? 255 : 0, g_timeout ? 0 : 255, 0, percent) : 0U;
 	const uint16_t start = static_cast<uint16_t>(seg_idx) * LEDS_PER_SEGMENT;
 	for (uint8_t i = 0; i < LEDS_PER_SEGMENT; ++i) {
 		g_fb[start + i] = grb;
@@ -75,6 +78,17 @@ void flushFrame() {
 		pio_sm_put_blocking(g_pio, g_sm, g_fb[i]);
 	}
 	sleep_us(80);
+}
+void renderMask(uint8_t mask) {
+	g_mask = mask;
+#ifdef SIEBENSEG_TEST
+	if (SiebenSegTest_active()) return;   // SIEBENSEG_TEST: Test zeichnet selbst
+#endif
+	const uint8_t pct = BRIGHTNESS_PERCENT_LUT[g_level];
+	for (uint8_t seg = 0; seg < NUM_SEGMENTS; ++seg) {
+		setSegmentState(seg, (mask & (1U << seg)) != 0, pct);
+	}
+	flushFrame();
 }
 } // namespace
 
@@ -91,6 +105,10 @@ void SiebenSeg_setBrightLevel(uint8_t level) {
 	g_level = level;
 }
 
+void SiebenSeg_setTimeout(bool timeout) {
+	g_timeout = timeout;
+}
+
 uint8_t SiebenSeg_getBrightLevel() {
 	return g_level;
 }
@@ -98,13 +116,7 @@ uint8_t SiebenSeg_getBrightLevel() {
 void SiebenSeg_displayDigit(uint8_t digit) {
 	if (!g_initialized) return;
 	const uint8_t ones_digit = digit % 10; // Sicherheitsnetz: immer nur die Einerstelle (0..9)
-	const uint8_t mask = DIGIT_LUT[ones_digit];
-	const uint8_t pct  = BRIGHTNESS_PERCENT_LUT[g_level];
-
-	for (uint8_t seg = 0; seg < NUM_SEGMENTS; ++seg) {
-		setSegmentState(seg, (mask & (1U << seg)) != 0, pct);
-	}
-	flushFrame();
+	renderMask(DIGIT_LUT[ones_digit]);
 }
 
 void SiebenSeg_displaySegmentsByName(const char* segments) {
@@ -128,17 +140,28 @@ void SiebenSeg_displaySegmentsByName(const char* segments) {
 		}
 	}
 
-	const uint8_t pct = BRIGHTNESS_PERCENT_LUT[g_level];
-	for (uint8_t seg = 0; seg < NUM_SEGMENTS; ++seg) {
-		setSegmentState(seg, (mask & (1U << seg)) != 0, pct);
-	}
-	flushFrame();
+	renderMask(mask);
 }
 
 void SiebenSeg_clearDisplay() {
+	g_mask = 0;
+#ifdef SIEBENSEG_TEST
+	if (SiebenSegTest_active()) return;   // SIEBENSEG_TEST: Test zeichnet selbst
+#endif
 	std::memset(g_fb, 0, sizeof(g_fb));
 	flushFrame();
 }
+
+#ifdef SIEBENSEG_TEST
+uint8_t SiebenSeg_currentMask() { return g_mask; }
+
+void SiebenSeg_writeFrame(const uint32_t* grb) {
+	std::memcpy(g_fb, grb, sizeof(g_fb));
+	flushFrame();
+}
+
+void SiebenSeg_redraw() { renderMask(g_mask); }
+#endif
 
 void SiebenSeg_runStartupTest() {
 	if (!g_initialized) return;

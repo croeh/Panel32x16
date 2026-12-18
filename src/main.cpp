@@ -7,6 +7,7 @@
 #include "w5500_udp.hpp"
 #include "protocol.hpp"
 #include "siebenSeg.hpp"
+#include "siebenSeg_test.hpp"   // SIEBENSEG_TEST (LOG_VERBOSE ist ohne Test immer true)
 
 // Schreibt einen einzelnen GRB-Farbwert an die Onboard-WS2812 über PIO
 static inline void setOnboardWs2812(PIO pio, uint sm, uint8_t r, uint8_t g, uint8_t b) {
@@ -41,7 +42,7 @@ int main() {
     printf("Startup Test abgeschlossen\n");
 
     bool led_state = true;
-    setOnboardWs2812(pio1_block, BLINK_SM, 0, 30, 0);
+    setOnboardWs2812(pio1_block, BLINK_SM, 0, Config::ONBOARD_LED_VALUE, 0);
     uint32_t last_blink_ms = to_ms_since_boot(get_absolute_time());
 
     // 3. W5500 Ethernet / UDP-Broadcast starten (Blink-Schleife läuft parallel weiter)
@@ -54,7 +55,7 @@ int main() {
             if (now - last_blink_ms >= Config::LED_BLINK_INTERVAL_MS) {
                 last_blink_ms = now;
                 led_state = !led_state;
-                setOnboardWs2812(pio1_block, BLINK_SM, led_state ? 30 : 0, 0, 0);
+                setOnboardWs2812(pio1_block, BLINK_SM, led_state ? Config::ONBOARD_LED_VALUE : 0, 0, 0);
             }
             tight_loop_contents();
         }
@@ -72,9 +73,13 @@ int main() {
         if (now_ms - last_blink_ms >= Config::LED_BLINK_INTERVAL_MS) {
             last_blink_ms = now_ms;
             led_state = !led_state;
-            setOnboardWs2812(pio1_block, BLINK_SM, 0, led_state ? 30 : 0, 0);
-            printf("Heartbeat - LED: %s\n", led_state ? "AN" : "AUS");
+            setOnboardWs2812(pio1_block, BLINK_SM, 0, led_state ? Config::ONBOARD_LED_VALUE : 0, 0);
+            if (LOG_VERBOSE()) printf("Heartbeat - LED: %s\n", led_state ? "AN" : "AUS");
         }
+
+#ifdef SIEBENSEG_TEST
+        SiebenSegTest_poll();   // SIEBENSEG_TEST: Befehle über USB, Testmuster zeichnen
+#endif
 
         // --- Keine gültigen Daten mehr (Pi aus/heruntergefahren, Netz weg): Anzeige aus ---
         if (outputs_on && now_ms - last_frame_ms >= Config::UDP_TIMEOUT_MS) {
@@ -123,13 +128,15 @@ int main() {
                 // --- Seven Segment Display: nur die Einerstelle der Sekunden ---
                 // Phase 1 (Vorbereitung) und 3 (Pause): "-" statt Sekunden
                 uint8_t sec_ones = current_state.seconds % 10;
+                // Farbe wie die Uhr auf der Matrix: grün, beim Timeout rot
+                SiebenSeg_setTimeout(current_state.timeout);
                 if (current_state.phase == 1 || current_state.phase == 3) {
                     SiebenSeg_displaySegmentsByName("g");
                 } else {
                     SiebenSeg_displayDigit(sec_ones);
                 }
 
-                printf("OK: Phase %u | %02u:%02u (7Seg Einer=%u, Hell=%u) | Tore %u:%u | HZ=%d | TO=%d\n",
+                if (LOG_VERBOSE()) printf("OK: Phase %u | %02u:%02u (7Seg Einer=%u, Hell=%u) | Tore %u:%u | HZ=%d | TO=%d\n",
                        current_state.phase,
                        current_state.minutes, current_state.seconds, sec_ones, current_state.led_bright,
                        current_state.score_left, current_state.score_right,

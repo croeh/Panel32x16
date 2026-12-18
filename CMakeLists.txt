@@ -34,6 +34,14 @@ add_executable(rp2350_scoreboard
     src/siebenSeg.cpp
 )
 
+# SIEBENSEG_TEST: Testfunktion 7-Segment (Befehle über USB). Abschalten: cmake -B build -DSIEBENSEG_TEST=OFF
+option(SIEBENSEG_TEST "Testfunktion 7-Segment-Anzeige (USB-Befehle seg/log)" ON)
+if(SIEBENSEG_TEST)
+    target_sources(rp2350_scoreboard PRIVATE src/siebenSeg_test.cpp)
+    target_compile_definitions(rp2350_scoreboard PRIVATE SIEBENSEG_TEST=1)
+    message(STATUS "SIEBENSEG_TEST: an")
+endif()
+
 # PIO-Header aus ws2812.pio generieren (für VS Code Completion)
 # Doppelte Labels warnen - sie sind irrelevant für den Build
 set(PICO_GENERATE_PIO_HEADER_ERROR "ignore")

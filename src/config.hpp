@@ -26,6 +26,7 @@ namespace Config {
 	// --- Onboard LED (Heartbeat) ---
 	constexpr uint     ONBOARD_LED_PIN         = 25;
 	constexpr uint32_t LED_BLINK_INTERVAL_MS = 1000; // alle 1000 ms (1 Sekunde)
+	constexpr uint8_t  ONBOARD_LED_VALUE     = 6;    // Helligkeit 0..255 (6 = 20 % des früheren Werts 30)
 
 	// --- W5500 SPI Pins (RP2350-MINI(ETH) fest verdrahtet) ---
 	constexpr uint W5500_PIN_MISO = 16;

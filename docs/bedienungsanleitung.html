@@ -1,0 +1,627 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanupolo-Anzeigetafel Bedienungsanleitung</title>
+<meta name="claude:search" content="Bedienungsanleitung für eine Kanupolo-Anzeigetafel mit Bedienpult: ein bedienbares Modell aus LED-Tafel, Display, Drehregler und Leuchttastern, dazu Schnellstart, Spielphasen, Tasterbelegung und eine durchsuchbare Hilfe bei Störungen. Wasserblaue Seite mit dunkler Anzeigetafel und orangen Signalfarben. Auch: Handbuch, Benutzerhandbuch, Scoreboard-Anleitung, Spielstandsanzeige.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@600;700;800&family=Inter:wght@400;500;600;700&family=DotGothic16&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#071a2c);--ink:light-dark(#0c2236,#e6f0f8);--mute:light-dark(#4b6275,#9fb6c9);
+--water:light-dark(#0a6cb4,#0d4f86);--water2:light-dark(#0b5a96,#0a3e6b);--onwater:#ffffff;
+--acc:#ff5a1f;--line:light-dark(#d5e2ec,#1d3a55);--card:light-dark(#f2f7fb,#0c2640);
+--board:#0b0f14;--led-r:#ff3b2f;--led-g:#38e07b;--led-y:#ffd23a;--led-c:#4fe0ff}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Saira Condensed",Inter,sans-serif;line-height:1.05;margin:0 0 .4em}
+h1{font-size:clamp(34px,5.4vw,52px);font-weight:800}
+h2{font-size:clamp(30px,4vw,44px);font-weight:700}
+h3{font-size:24px;font-weight:700}
+p{margin:0 0 1em;max-width:68ch}
+a{color:inherit}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font:14px/1.5 ui-monospace,Menlo,monospace}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+
+/* Kopf */
+header.top{background:var(--water);color:var(--onwater)}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(20px,3vw,44px);align-items:center}
+.hero p{font-size:17px;color:#dcecf8}
+.hero .lead b{color:#fff}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.chips a{background:rgba(255,255,255,.14);border-radius:99px;padding:10px 16px;text-decoration:none;font-weight:600;min-height:44px;display:inline-flex;align-items:center}
+.chips a.main{background:var(--acc);color:#fff}
+nav.toc{position:sticky;top:0;z-index:5;background:var(--water2);color:#fff}
+nav.toc .scroll{display:flex;gap:4px;max-width:1240px;margin:0 auto;padding:6px max(5vw,16px) 6px}
+nav.toc a{flex:none;text-decoration:none;padding:10px 12px;border-radius:8px;font-weight:600;font-size:15px}
+nav.toc a:hover{background:rgba(255,255,255,.14)}
+@media(max-width:900px){nav.toc{position:static}.hero{grid-template-columns:minmax(0,1fr)}}
+
+/* Modell */
+.sim{background:#0d3d63;border-radius:18px;padding:14px;box-shadow:0 18px 0 -8px rgba(0,0,0,.18)}
+.board{background:var(--board);border-radius:12px;padding:12px 14px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;font-family:DotGothic16,monospace;border:4px solid #1d2630;position:relative}
+.board .sc{font-size:clamp(34px,6vw,58px);color:var(--led-r);text-shadow:0 0 10px rgba(255,59,47,.6);min-width:1.4em;text-align:center}
+.board .sc.r{color:var(--led-g);text-shadow:0 0 10px rgba(56,224,123,.6)}
+.board .tm{font-size:clamp(28px,5vw,48px);color:var(--led-y);text-align:center;text-shadow:0 0 10px rgba(255,210,58,.55)}
+.board .seg{position:absolute;right:10px;top:6px;font-size:13px;color:#ff9a3a}
+.board.off *{opacity:0}
+.board .cap{position:absolute;left:12px;top:5px;font:12px Inter,sans-serif;color:#6f8293}
+.desk{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:14px;margin-top:14px;background:#26323d;border-radius:12px;padding:14px}
+@media(max-width:560px){.desk{grid-template-columns:minmax(0,1fr)}}
+.ili{background:#000;border:6px solid #11161b;border-radius:6px;aspect-ratio:4/3;position:relative;font:clamp(9px,1.3vw,12px)/1.25 Inter,sans-serif;color:#fff;padding:5% 4%;overflow:hidden}
+.ili.dark{background:#050505}.ili.dark>*{visibility:hidden}
+.ili .l1{border-bottom:1px solid #666;padding-bottom:3%;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ili .tms{display:flex;justify-content:space-between;color:#ff2b2b;font-weight:700;font-size:1.45em;margin-top:2%}
+.ili .mid{display:grid;grid-template-columns:1fr 2fr 1fr;align-items:center;text-align:center}
+.ili .gs{color:#18a74a;font-weight:800;font-size:2.4em}
+.ili .ct{color:#ffd400;font-weight:800;font-size:2.6em}
+.ili .pen{border-top:1px solid #666;margin-top:2%;padding-top:2%;display:grid;grid-template-columns:1fr 1fr 1fr;font-weight:700;font-size:1.3em}
+.ili .pen div:last-child{text-align:right}
+.ili .shot{text-align:center;font-size:.8em}.ili .shot b{display:block;font-size:1.5em}
+.ili .ask{position:absolute;inset:26% 3% 20%;border:3px solid #ffd400;background:#000;padding:4% 5%;display:none}
+.ili .ask.on{display:block}
+.ili .ask .q{color:#ffd400;font-weight:800;font-size:1.5em}
+.ili .ask .a{font-weight:800;font-size:1.3em;margin-top:3%}
+.ili .ask .h{font-size:.85em;color:#ddd}
+.ctl{display:grid;gap:10px;align-content:start}
+.keys{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.key{background:#3a4753;border:0;border-radius:10px;min-height:56px;padding:6px 4px;color:#e9f1f7;font-size:12px;line-height:1.2;display:flex;flex-direction:column;align-items:center;gap:5px;touch-action:none;user-select:none;-webkit-user-select:none}
+.key i{width:18px;height:18px;border-radius:50%;background:#55606a;box-shadow:inset 0 -2px 0 rgba(0,0,0,.3);display:block}
+.key.on i{background:var(--acc);box-shadow:0 0 12px var(--acc)}
+.key:active{transform:translateY(1px)}
+.key.wide{grid-column:span 3;flex-direction:row;justify-content:center;font-size:13px}
+.enc{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.knob{width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#8f9aa4,#3b444c 70%);border:0;position:relative;flex:none;touch-action:none;transition:transform .2s}
+.knob:after{content:"";position:absolute;left:50%;top:6px;width:4px;height:14px;margin-left:-2px;border-radius:2px;background:#fff}
+.turn{background:#3a4753;border:0;border-radius:10px;color:#fff;min-width:44px;min-height:44px;font-size:20px}
+.ph{display:flex;gap:6px;justify-content:center}
+.ph span{width:26px;height:26px;border-radius:50%;background:#44505b;color:#cfd8df;font:700 13px/26px Inter;text-align:center}
+.ph span.on{background:#38e07b;color:#062b14;box-shadow:0 0 10px #38e07b}
+.sw{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:#dfe8ef}
+.sw label{display:flex;align-items:center;gap:6px;background:#3a4753;border-radius:8px;padding:6px 10px;min-height:44px}
+.sw input{width:20px;height:20px;accent-color:var(--acc)}
+.st{display:flex;align-items:center;gap:6px}
+.st i{width:14px;height:14px;border-radius:50%;background:#44505b;display:inline-block}
+.st i.on{background:#ff9a3a;box-shadow:0 0 10px #ff9a3a}
+.st i.blink{animation:bl 1s steps(1) infinite}
+.log{background:#0b1218;color:#9fe3b8;font:13px/1.4 ui-monospace,Menlo,monospace;border-radius:8px;padding:8px 10px;margin-top:12px;min-height:3.2em}
+.note{font-size:13px;color:#cfe2f1;margin-top:8px}
+@keyframes bl{50%{background:#44505b;box-shadow:none}}
+@keyframes pulse{50%{box-shadow:0 0 0 6px rgba(255,90,31,.25)}}
+
+/* Inhalt */
+.steps{list-style:none;padding:0;margin:20px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;counter-reset:s}
+.steps li{background:var(--card);border-radius:14px;padding:18px;counter-increment:s;position:relative}
+.steps li:before{content:counter(s);position:absolute;right:14px;top:10px;font:800 34px "Saira Condensed";color:var(--water);opacity:.35}
+.steps b{display:block;font-size:17px;margin-bottom:4px}
+.steps .ico{height:46px;margin-bottom:8px}
+.full{background:var(--water);color:var(--onwater)}
+.full p{color:#dcecf8}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px}
+.part{border-top:3px solid var(--water);padding-top:12px}
+.part h3{margin-bottom:.2em}
+.part p{color:var(--mute);margin:0}
+.phases{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:16px}
+@media(max-width:760px){.phases{grid-template-columns:minmax(0,1fr)}}
+.pz{background:rgba(255,255,255,.1);border-radius:12px;padding:14px;position:relative;overflow:hidden}
+.pz .n{font:800 40px/1 "Saira Condensed"}
+.pz b{display:block;font-size:18px;margin:4px 0}
+.pz .disp{font-family:DotGothic16,monospace;background:#0b0f14;color:var(--led-y);display:inline-block;padding:2px 8px;border-radius:6px;margin:6px 0;font-size:15px}
+.pz p{font-size:14.5px;margin:0;color:#e3f0fa}
+.pz.act{background:var(--acc)}
+.pz.act p{color:#fff}
+.bar{height:6px;background:rgba(255,255,255,.2);border-radius:3px;margin-top:14px;position:relative}
+.bar i{position:absolute;left:0;top:0;height:100%;width:20%;background:var(--acc);border-radius:3px;transition:left .5s}
+table{border-collapse:collapse;width:100%;margin-top:14px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--mute);font-weight:600}
+.lamp{display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--acc);vertical-align:-2px;margin-right:6px}
+.lamp.blink{animation:bl 1s steps(1) infinite}
+.lamp.fl{animation:fl 2.4s infinite}
+.lamp.offl{background:#9aa8b4}
+@keyframes fl{0%,12%{background:var(--acc)}13%,100%{background:#9aa8b4}}
+.knobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-top:16px}
+.k{background:var(--card);border-radius:14px;padding:16px}
+.k svg{display:block;margin-bottom:8px}
+.k b{display:block;font-size:17px}
+.k p{margin:0;color:var(--mute)}
+.rot{animation:rot 3s infinite;transform-origin:30px 30px}
+@keyframes rot{0%,20%{transform:rotate(0)}30%,50%{transform:rotate(30deg)}60%,80%{transform:rotate(60deg)}90%,100%{transform:rotate(0)}}
+.prs{animation:prs 2s infinite;transform-origin:30px 30px}
+@keyframes prs{0%,40%,60%,100%{transform:scale(1)}50%{transform:scale(.88)}}
+.hold circle.ring{stroke-dasharray:170;stroke-dashoffset:170;animation:ring 5s linear infinite}
+@keyframes ring{to{stroke-dashoffset:0}}
+.callout{border-left:4px solid var(--acc);background:var(--card);padding:12px 16px;border-radius:0 10px 10px 0;margin:16px 0;max-width:80ch}
+.callout b{color:var(--acc)}
+
+/* Hilfe */
+.help{background:var(--card)}
+.search{display:flex;gap:10px;align-items:center;margin:14px 0 6px;max-width:720px}
+.search input{flex:1;font-size:17px;padding:12px 14px;border-radius:10px;border:2px solid var(--line);background:var(--bg);color:var(--ink);min-height:48px}
+.search input:focus{border-color:var(--water);outline:none}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.tags button{border:1px solid var(--line);background:var(--bg);border-radius:99px;padding:6px 12px;min-height:40px;font-size:14px}
+.cnt{font-size:14px;color:var(--mute)}
+details{background:var(--bg);border-radius:12px;margin:8px 0;border:1px solid var(--line)}
+summary{cursor:pointer;padding:14px 16px;font-weight:600;list-style:none;display:flex;gap:10px;align-items:baseline}
+summary::-webkit-details-marker{display:none}
+summary:before{content:"+";font:700 20px/1 Inter;color:var(--acc);width:14px;flex:none}
+details[open] summary:before{content:"–"}
+details .ans{padding:0 16px 14px 40px}
+details .ans p{margin:.3em 0}
+details .ans ol,details .ans ul{margin:.3em 0;padding-left:1.2em}
+mark{background:#ffe08a;color:#000;border-radius:3px}
+.cat{font-size:12px;color:var(--mute);font-weight:500;margin-left:auto;flex:none}
+.empty{display:none;padding:14px;color:var(--mute)}
+.cmd{position:relative;background:#0b1218;color:#d7ecff;border-radius:10px;padding:12px 70px 12px 14px;margin:10px 0}
+.cmd button{position:absolute;right:8px;top:8px;background:#26323d;border:0;border-radius:6px;color:#fff;padding:6px 10px;font-size:13px;min-height:32px}
+footer{background:var(--water2);color:#cfe2f1;font-size:14px}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<header class="top band">
+ <div class="wrap hero">
+  <div>
+   <h1>Kanupolo-Anzeigetafel – Bedienungsanleitung</h1>
+   <p class="lead">Das Bedienpult steuert die LED-Anzeigetafel am Spielfeld: Spielzeit, Tore, Strafzeiten und Shot Clock. <b>Rechts ist das Pult zum Ausprobieren</b> – es verhält sich wie das echte.</p>
+   <p>Drehregler drehen wechselt die Spielphase, die Leuchttaster steuern Uhr, Strafzeiten und Shot Clock. Jede Taster-LED zeigt, was gerade läuft.</p>
+   <div class="chips">
+    <a class="main" href="#schnellstart">Schnellstart</a>
+    <a href="#hilfe">Hilfe bei Störungen</a>
+    <a href="#phasen">Spielphasen</a>
+   </div>
+  </div>
+
+  <div class="sim" id="sim" aria-label="Bedienbares Modell von Anzeigetafel und Bedienpult">
+   <div class="board" id="board">
+    <span class="cap">Anzeigetafel</span>
+    <span class="seg" id="seg">-</span>
+    <div class="sc" id="bL">-</div>
+    <div class="tm" id="bT">--:--</div>
+    <div class="sc r" id="bR">-</div>
+   </div>
+
+   <div class="desk">
+    <div>
+     <div class="ili" id="ili">
+      <div class="l1" id="iL1">Halbzeit 1 | Status: Phase 1 STOP</div>
+      <div class="tms"><span id="iTL">Team 1:</span><span id="iTR">Team 2:</span></div>
+      <div class="mid"><div class="gs" id="iSL">00</div><div class="ct" id="iT">--:--</div><div class="gs" id="iSR">00</div></div>
+      <div class="pen">
+       <div id="iPL">0s<br>0s</div>
+       <div class="shot" id="iSh">SHOT II<b>60</b></div>
+       <div id="iPR">0s<br>0s</div>
+      </div>
+      <div class="ask" id="ask"><div class="q" id="askQ"></div><div class="a">Drehregler drücken</div><div class="h" id="askH"></div></div>
+     </div>
+     <div class="ph" id="ph" style="margin-top:10px" aria-label="Phasen-LEDs"></div>
+    </div>
+
+    <div class="ctl">
+     <div class="keys">
+      <button class="key wide" id="k_clock"><i></i>Spielzeit RUN/PAUSE</button>
+      <button class="key" id="k_L1"><i></i>Strafe links 1</button>
+      <button class="key" id="k_shotR"><i></i>Shot RESET</button>
+      <button class="key" id="k_R1"><i></i>Strafe rechts 1</button>
+      <button class="key" id="k_L2"><i></i>Strafe links 2</button>
+      <button class="key" id="k_shotS"><i></i>Shot RUN/PAUSE</button>
+      <button class="key" id="k_R2"><i></i>Strafe rechts 2</button>
+     </div>
+     <div class="enc">
+      <button class="turn" id="eL" aria-label="Drehregler eine Rastung nach links">↺</button>
+      <button class="knob" id="knob" aria-label="Drehregler drücken (5 Sekunden halten = herunterfahren)"></button>
+      <button class="turn" id="eR" aria-label="Drehregler eine Rastung nach rechts">↻</button>
+     </div>
+    </div>
+   </div>
+
+   <div class="sw">
+    <label><input type="checkbox" id="swReset" checked> RESET: Betrieb</label>
+    <label><input type="checkbox" id="swPanel" checked> Panel-LEDs an</label>
+    <label><input type="checkbox" id="swFast"> Zeitraffer ×10</label>
+    <span class="st"><i id="stLed"></i>Status-LED</span>
+    <button class="turn" id="power" style="font-size:13px;padding:0 10px">Strom aus/ein</button>
+   </div>
+   <div class="log" id="log" aria-live="polite">Pult bereit. Phase 1 – Vorbereitung. Drehregler 3 Rastungen nach rechts für die 1. Halbzeit.</div>
+   <div class="note">Modell zum Üben: Tore haben am Pult zurzeit keinen Taster – hier zum Ausprobieren: <button class="turn" id="g1" style="font-size:13px;min-height:36px;padding:0 10px">Tor links</button> <button class="turn" id="g2" style="font-size:13px;min-height:36px;padding:0 10px">Tor rechts</button></div>
+  </div>
+ </div>
+</header>
+
+<nav class="toc" aria-label="Inhalt"><div class="scroll">
+ <a href="#schnellstart">Schnellstart</a><a href="#ueberblick">Überblick</a><a href="#phasen">Spielphasen</a><a href="#taster">Taster</a><a href="#drehregler">Drehregler</a><a href="#anzeigen">Anzeigen</a><a href="#einaus">Ein &amp; Aus</a><a href="#hilfe">Hilfe</a><a href="#technik">Technik</a>
+</div></nav>
+
+<main>
+<section class="band" id="schnellstart">
+ <div class="wrap">
+  <h2>In acht Schritten durch ein Spiel</h2>
+  <p>Für den Einsatz am Spielfeld reicht diese Reihenfolge. Alles Weitere steht weiter unten.</p>
+  <ol class="steps">
+   <li><svg class="ico" viewBox="0 0 60 46"><rect x="4" y="10" width="40" height="26" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="52" cy="23" r="5" fill="var(--acc)"><animate attributeName="opacity" values="1;0;1" dur="1s" repeatCount="indefinite"/></circle></svg><b>Strom einschalten</b>Die Status-LED blinkt, solange der Pi startet (etwa eine Minute).</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><rect x="8" y="16" width="44" height="14" rx="7" fill="none" stroke="currentColor" stroke-width="3"/><circle r="5" cy="23" fill="var(--acc)"><animate attributeName="cx" values="16;44;44" dur="2.5s" repeatCount="indefinite"/></circle></svg><b>RESET-Schalter auf Betrieb</b>Status-LED geht aus, Display und Anzeigetafel gehen an. Die Tafel zeigt überall „-“.</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><g class="rot"><circle cx="30" cy="30" r="13" fill="none" stroke="currentColor" stroke-width="3" transform="translate(0,-7)"/><rect x="28.5" y="11" width="3" height="8" fill="var(--acc)"/></g></svg><b>Drehregler 3 Rastungen nach rechts</b>Phase 2 – 1. Halbzeit. Die Uhr steht auf voller Halbzeitlänge, die Spielzeit-LED blinkt.</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><circle cx="30" cy="23" r="15" fill="var(--acc)"/><path d="M26 16v14l11-7z" fill="#fff"/></svg><b>Spielzeit RUN/PAUSE drücken</b>Die Uhr läuft, die LED leuchtet dauerhaft. Nochmal drücken hält die Uhr an.</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><circle cx="18" cy="23" r="9" fill="var(--acc)"><animate attributeName="opacity" values="1;1;.2" dur="3s" repeatCount="indefinite"/></circle><text x="32" y="29" font-size="16" font-weight="700" fill="currentColor">90s</text></svg><b>Strafzeit: Taster der Seite drücken</b>Startet 90 s, die LED leuchtet bis zum Ablauf. 1 s halten löscht eine laufende Strafzeit.</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><text x="6" y="30" font-size="18" font-weight="800" fill="currentColor">3:1</text><path d="M36 16h16M52 16l-5-4M52 16l-5 4M52 30H36M36 30l5-4M36 30l5 4" stroke="var(--acc)" stroke-width="2.5" fill="none"/></svg><b>Halbzeitpause</b>3 Rastungen nach rechts: Phase 3. Auf der mittleren Rastung fragt das Display „Toranzeige tauschen?“ – drücken tauscht.</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><g class="rot"><circle cx="30" cy="30" r="13" fill="none" stroke="currentColor" stroke-width="3" transform="translate(0,-7)"/><rect x="28.5" y="11" width="3" height="8" fill="var(--acc)"/></g></svg><b>2. Halbzeit und Spielende</b>Weiter nach rechts: Phase 4 (2. Halbzeit), danach Phase 5 (Spielende, Endstand).</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><circle cx="30" cy="23" r="15" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="30" cy="23" r="15" fill="none" stroke="var(--acc)" stroke-width="3" stroke-dasharray="95" stroke-dashoffset="95" transform="rotate(-90 30 23)"><animate attributeName="stroke-dashoffset" values="95;0" dur="5s" repeatCount="indefinite"/></circle></svg><b>Nächstes Spiel oder Feierabend</b>Zurück auf Phase 1 setzt das Spiel zurück. Zum Ausschalten den Drehregler 5 s halten.</li>
+  </ol>
+ </div>
+</section>
+
+<section class="band full" id="ueberblick">
+ <div class="wrap">
+  <h2>Zwei Geräte, ein Netzwerk</h2>
+  <p>Das <b>Bedienpult</b> am Kampfrichtertisch berechnet Spielzeit, Strafzeiten und Shot Clock. Es schickt den Spielstand mehrmals pro Sekunde über das Netzwerkkabel an die <b>Anzeigetafel</b>. Die Tafel zeigt nur an, was sie empfängt – kommt 5 Sekunden lang nichts mehr, wird sie dunkel.</p>
+  <div class="grid2" style="margin-top:18px">
+   <div class="part" style="border-color:#fff"><h3>Display am Pult</h3><p style="color:#dcecf8">Zeigt alles auf einen Blick: Halbzeit, Phase, Status, beide Teams mit Toren, Spielzeit, vier Strafzeiten und die Shot Clock. Fragen erscheinen als gelber Kasten.</p></div>
+   <div class="part" style="border-color:#fff"><h3>Drehregler</h3><p style="color:#dcecf8">Drehen wechselt die Spielphase (3 Rastungen je Phase), Drücken bestätigt Fragen, 5 s Halten fährt das Pult herunter.</p></div>
+   <div class="part" style="border-color:#fff"><h3>Sieben Leuchttaster</h3><p style="color:#dcecf8">Spielzeit, je zwei Strafzeiten links und rechts, Shot Clock RESET und RUN/PAUSE. Jede LED zeigt den Zustand.</p></div>
+   <div class="part" style="border-color:#fff"><h3>Schalter und Status-LED</h3><p style="color:#dcecf8">RESET legt das Pult schlafen, Panel-LEDs schaltet die Tafel dunkel. Die Status-LED zeigt Start, Schlaf und Betrieb.</p></div>
+   <div class="part" style="border-color:#fff"><h3>Anzeigetafel</h3><p style="color:#dcecf8">LED-Matrix mit Spielzeit und Toren, dazu eine 7-Segment-Anzeige für die Sekunden. Die Helligkeit wird vom Pult vorgegeben.</p></div>
+   <div class="part" style="border-color:#fff"><h3>Spielstand gesichert</h3><p style="color:#dcecf8">Der Spielstand bleibt bei einem Neustart der Software erhalten (die Uhr steht dann). Nach einem Stromausfall beginnt alles neu.</p></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="phasen" style="background:var(--water2);color:#fff">
+ <div class="wrap">
+  <h2>Fünf Spielphasen, ein Drehregler</h2>
+  <p style="color:#dcecf8">Jede Phase belegt drei Rastungen. Taster für Uhr, Strafzeiten und Shot Clock wirken nur in den Halbzeiten. Solange die Uhr läuft, ist der Drehregler gesperrt.</p>
+  <div class="phases" id="phz"></div>
+  <div class="bar" aria-hidden="true"><i id="phBar"></i></div>
+ </div>
+</section>
+
+<section class="band" id="taster">
+ <div class="wrap">
+  <h2>Was die Taster tun – und was ihre LEDs sagen</h2>
+  <div class="scroll">
+  <table class="stack">
+   <thead><tr><th>Taster</th><th>Drücken</th><th>LED</th></tr></thead>
+   <tbody>
+    <tr><td><b>Spielzeit RUN/PAUSE</b></td><td>Startet bzw. hält die Spielzeit an.</td><td><span class="lamp"></span>leuchtet: Zeit läuft<br><span class="lamp blink"></span>blinkt: Zeit steht oder noch nicht gestartet</td></tr>
+    <tr><td><b>Strafzeit links 1 und 2</b><br>Strafzeit rechts 1 und 2</td><td>Startet eine Strafzeit von 90 s für das Team auf dieser Seite. Läuft dort schon eine: <b>1 s halten löscht sie</b>, kurzes Drücken ändert nichts.</td><td><span class="lamp"></span>leuchtet, solange die Strafzeit läuft</td></tr>
+    <tr><td><b>Shot Clock RESET</b></td><td>Setzt die Shot Clock auf 60 s.</td><td><span class="lamp fl"></span>leuchtet kurz zur Bestätigung</td></tr>
+    <tr><td><b>Shot Clock RUN/PAUSE</b></td><td>Startet bzw. pausiert die Shot Clock. Sie zählt nur, solange auch die Spielzeit läuft, und bleibt bei 0 stehen (dann RESET).</td><td><span class="lamp blink"></span>blinkt: zählt<br><span class="lamp"></span>leuchtet: Pause</td></tr>
+   </tbody>
+  </table>
+  </div>
+  <div class="callout"><b>Seitentausch:</b> Die Strafzeit-Taster gehören zur <b>Seite</b>, nicht zum Team. Nach dem Tausch in der Pause gelten die linken Taster für das Team, das jetzt links angezeigt wird – Display, Tafel und Taster-LEDs wechseln gemeinsam.</div>
+  <p>In Phase 1, 3 und 5 sind die Taster gesperrt, Spielzeit- und Shot-Clock-LED sind dann aus. Strafzeit-LEDs zeigen weiter laufende Strafzeiten.</p>
+ </div>
+</section>
+
+<section class="band" id="drehregler" style="background:var(--card)">
+ <div class="wrap">
+  <h2>Drehregler: drehen, drücken, halten</h2>
+  <div class="knobs">
+   <div class="k"><svg viewBox="0 0 60 60" width="60" height="60"><g class="rot"><circle cx="30" cy="30" r="22" fill="#55606a"/><rect x="28" y="10" width="4" height="12" rx="2" fill="#fff"/></g></svg><b>Drehen</b><p>Drei Rastungen nach rechts = nächste Phase, nach links = vorige Phase. Gesperrt, solange die Uhr läuft.</p></div>
+   <div class="k"><svg viewBox="0 0 60 60" width="60" height="60"><g class="prs"><circle cx="30" cy="30" r="22" fill="#55606a"/><circle cx="30" cy="30" r="8" fill="var(--acc)"/></g></svg><b>Kurz drücken</b><p>Bestätigt die Frage im gelben Kasten: „Spiel zurücksetzen?“ oder „Toranzeige tauschen?“.</p></div>
+   <div class="k hold"><svg viewBox="0 0 60 60" width="60" height="60"><circle cx="30" cy="30" r="22" fill="#55606a"/><circle class="ring" cx="30" cy="30" r="27" fill="none" stroke="var(--acc)" stroke-width="4" transform="rotate(-90 30 30)"/></svg><b>5 Sekunden halten</b><p>Fährt das Pult herunter. Ab 1 s zählt das Display herunter, Loslassen bricht ab. Geht auch im Schlafzustand.</p></div>
+  </div>
+  <div class="grid2" style="margin-top:22px">
+   <div><h3>Frage „Spiel zurücksetzen?“</h3><p>Kommt beim Zurückdrehen auf Phase 1, wenn es etwas zu verlieren gibt: Tore, eine gelaufene Uhr oder eine Strafzeit. Drücken setzt zurück, nach rechts drehen oder 10 s warten bricht ab. Nach Spielende (Phase 5 erreicht) wird nicht gefragt.</p></div>
+   <div><h3>Frage „Toranzeige tauschen?“</h3><p>Erscheint in der Pause (Phase 3) auf der mittleren der drei Rastungen. Drücken tauscht die Seiten, nochmal drücken tauscht zurück. Nach Spielende kommt die Frage nicht mehr.</p></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="anzeigen">
+ <div class="wrap">
+  <h2>Was die Anzeigen zeigen</h2>
+  <div class="scroll">
+  <table class="stack">
+   <thead><tr><th>Anzeige</th><th>Zustand</th><th>Bedeutung</th></tr></thead>
+   <tbody>
+    <tr><td><b>Status-LED</b></td><td><span class="lamp blink"></span>blinkt</td><td>Pi startet – oder im Schlaf wird gerade der Drehregler zum Herunterfahren gehalten.</td></tr>
+    <tr><td></td><td><span class="lamp"></span>leuchtet</td><td>Schlafzustand: RESET-Schalter steht auf Schlaf, Display und Tafel sind aus.</td></tr>
+    <tr><td></td><td><span class="lamp offl"></span>aus</td><td>Software läuft – oder der Pi ist ausgeschaltet.</td></tr>
+    <tr><td><b>Tafel: Zeit</b></td><td>--:--</td><td>Phase 1 (Vorbereitung) und Phase 3 (Pause).</td></tr>
+    <tr><td><b>Tafel: Tore</b></td><td>-</td><td>Phase 1: noch kein Spiel.</td></tr>
+    <tr><td><b>7-Segment</b></td><td>-</td><td>Phase 1 und 3, sonst die Einerstelle der Sekunden. Grün, beim Timeout rot.</td></tr>
+    <tr><td><b>Tafel ganz dunkel</b></td><td>–</td><td>Panel-LEDs-Schalter aus, Pult schläft, ist heruntergefahren oder seit 5 s keine Daten.</td></tr>
+    <tr><td><b>Display: Shot Clock</b></td><td>cyan · weiß · rot</td><td>zählt · Pause („SHOT II“) · abgelaufen.</td></tr>
+    <tr><td><b>Phasen-LEDs</b></td><td>eine leuchtet</td><td>Aktuelle Phase 1–5 (falls die Zusatzplatine eingebaut ist).</td></tr>
+   </tbody>
+  </table>
+  </div>
+ </div>
+</section>
+
+<section class="band full" id="einaus">
+ <div class="wrap">
+  <h2>Einschalten, Pause, Ausschalten</h2>
+  <div class="grid2">
+   <div><h3>Einschalten</h3><p>Strom an. Die Status-LED blinkt, bis der Pi bereit ist. Steht RESET auf Betrieb, startet die Software von selbst; steht er auf Schlaf, leuchtet die LED und das Pult wartet.</p></div>
+   <div><h3>Kurze Pause – Schlafzustand</h3><p>RESET auf Schlaf: Display, Hintergrundlicht und Tafel gehen aus, die Status-LED leuchtet. Der Spielstand bleibt erhalten. RESET auf Betrieb holt alles zurück – die Uhr steht dann.</p></div>
+   <div><h3>Ausschalten</h3><p>Drehregler 5 s halten (im Betrieb mit Countdown im Display, im Schlaf blinkt die Status-LED). Das Pult fährt herunter, Tafel und Display werden dunkel. <b>Wieder einschalten geht nur durch Strom aus und ein.</b></p></div>
+  </div>
+ </div>
+</section>
+
+<section class="band help" id="hilfe">
+ <div class="wrap">
+  <h2>Hilfe: Was tun, wenn …</h2>
+  <div class="search">
+   <input id="q" type="search" placeholder="Problem beschreiben, z. B. Tafel dunkel, Taster, Strafzeit" aria-label="Hilfe durchsuchen" autocomplete="off">
+  </div>
+  <div class="tags" id="tags"></div>
+  <div class="cnt" id="cnt"></div>
+  <div id="faq"></div>
+  <div class="empty" id="empty">Nichts gefunden. Andere Wörter versuchen – oder im Log nachsehen (siehe Technik).</div>
+ </div>
+</section>
+
+<section class="band" id="technik">
+ <div class="wrap">
+  <h2>Für Technik und Einrichtung</h2>
+  <p>Diese Befehle laufen auf dem Mac oder einem anderen Rechner im selben Netzwerk. Das Pult ist per ssh als Benutzer <code>polo</code> erreichbar.</p>
+  <div class="grid2">
+   <div>
+    <h3>Einrichtungsmenü</h3>
+    <p>Schritte einzeln oder alles für einen neuen Pi, Taster erkennen, Status, Neustart, Herunterfahren.</p>
+    <div class="cmd"><code>ssh -t polo@192.168.1.226 sudo ~/setup.sh</code><button data-copy>Kopieren</button></div>
+    <h3>Taster neu erkennen</h3>
+    <p>Nach einer Umverdrahtung. RESET vorher auf Schlaf. Das Skript fragt jeden Taster ab und speichert die Belegung.</p>
+    <div class="cmd"><code>ssh -t polo@192.168.1.226 python3 ~/tasten_finden.py</code><button data-copy>Kopieren</button></div>
+   </div>
+   <div>
+    <h3>Meldungen live ansehen</h3>
+    <p>Zeigt alle Meldungen der Software, etwa Tastendrücke, Phasenwechsel oder Fehler.</p>
+    <div class="cmd"><code>ssh polo@192.168.1.226 journalctl -u watchdog.service -f</code><button data-copy>Kopieren</button></div>
+    <h3>Helligkeit der Tafel</h3>
+    <p>Stufe 0–9, Standard 4. RESET auf Schlaf, Software von Hand starten (verhält sich wie im Betrieb) und im Terminal eingeben:</p>
+    <div class="cmd"><code>ssh -t polo@192.168.1.226 python3 ~/Bedienpult1.py</code><button data-copy>Kopieren</button></div>
+    <div class="cmd"><code>LED_bright 4</code><button data-copy>Kopieren</button></div>
+   </div>
+  </div>
+  <div class="scroll">
+  <table class="stack">
+   <thead><tr><th>Gerät</th><th>Adresse</th><th>Hinweis</th></tr></thead>
+   <tbody>
+    <tr><td>Bedienpult (Raspberry Pi Zero W)</td><td>192.168.1.226</td><td>Software in /home/polo, Dienst watchdog.service</td></tr>
+    <tr><td>Anzeigetafel (RP2350 mit W5500)</td><td>192.168.1.51</td><td>empfängt UDP auf Port 5005 (Broadcast 192.168.1.255)</td></tr>
+    <tr><td>Taster-Expander</td><td>I2C 0x27</td><td>Port A Taster, Port B Taster-LEDs; Phasen-LEDs optional auf 0x26</td></tr>
+   </tbody>
+  </table>
+  </div>
+  <div class="callout"><b>Achtung:</b> Der Schritt „software“ im Einrichtungsmenü holt den Stand von GitHub. Weichen Dateien auf dem Pult ab, fragt er nach – mit „Nein“ bleibt alles, wie es ist. Ändert sich das Telegramm, müssen Pult und Tafel (neue Firmware) gemeinsam aktualisiert werden.</div>
+ </div>
+</section>
+</main>
+
+<footer class="band"><div class="wrap">Kanupolo-Anzeigetafel · Bedienungsanleitung zum Softwarestand v0.08 · Halbzeit 7 min, Strafzeit 90 s, Shot Clock 60 s</div></footer>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- Spielphasen-Band ---------- */
+const PH = [
+ ['Vorbereitung','--:--','Alles auf null, Tafel zeigt „-“. Zurückdrehen auf 1 setzt ein Spiel zurück.'],
+ ['1. Halbzeit','07:00','Uhr auf volle Halbzeit, Seiten normal. Taster aktiv.'],
+ ['Pause','--:--','Uhr steht. Mittlere Rastung: Frage „Toranzeige tauschen?“.'],
+ ['2. Halbzeit','07:00','Uhr wieder auf volle Halbzeit, Strafzeiten laufen weiter.'],
+ ['Spielende','00:00','Endstand steht. Danach ohne Rückfrage zurück auf Phase 1.']];
+$('phz').innerHTML = PH.map((p,i)=>`<div class="pz" id="pz${i+1}"><div class="n">${i+1}</div><b>${p[0]}</b><span class="disp">${p[1]}</span><p>${p[2]}</p></div>`).join('');
+let demoPh = 0;
+function showPh(n){ for(let i=1;i<=5;i++) $('pz'+i).classList.toggle('act', i===n); $('phBar').style.left = ((n-1)*20)+'%'; }
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+setInterval(()=>{ if(touched) return; demoPh = demoPh%5+1; showPh(demoPh); }, reduce ? 99999 : 2200);
+showPh(1);
+
+/* ---------- Modell des Pults ---------- */
+const HALF = 420, PEN = 90, SHOT = 60;
+const S = {pos:0, phase:1, run:false, time:HALF, half:1, s1:0, s2:0, pen:{1:[0,0],2:[0,0]}, shot:SHOT, shotRun:false,
+  swapped:false, started:false, finished:false, ask:null, askUntil:0, sleep:false, off:false, boot:0, panelOn:true,
+  flash:0, hold:null};
+let touched = false;
+const say = t => { $('log').textContent = t; };
+const inGame = () => S.phase===2 || S.phase===4;
+const lost = () => !S.finished && (S.s1||S.s2||S.started||S.pen[1].some(x=>x)||S.pen[2].some(x=>x));
+const team = side => S.swapped ? 3-side : side;
+const fmt = t => String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+
+function resetGame(){ Object.assign(S,{phase:1,pos:0,run:false,time:HALF,half:1,s1:0,s2:0,pen:{1:[0,0],2:[0,0]},shot:SHOT,shotRun:false,swapped:false,started:false,finished:false,ask:null}); }
+function setPhase(p){
+  if(p===1){ resetGame(); say('Phase 1 – Vorbereitung: Spiel zurückgesetzt.'); return; }
+  S.phase=p; S.run=false; S.shotRun=false;
+  if(p===2){ S.half=1; S.time=HALF; S.swapped=false; S.shot=SHOT; }
+  if(p===4){ S.half=2; S.time=HALF; S.shot=SHOT; }
+  if(p===5){ S.time=0; S.finished=true; }
+  say(`Phase ${p} – ${PH[p-1][0]}.`);
+}
+function turn(d){
+  if(!alive()) return;
+  if(S.run){ say('Phasenwechsel gesperrt: Uhr läuft. Erst Spielzeit anhalten.'); return; }
+  if(S.ask==='reset'){ if(d>0){ S.ask=null; say('Zurücksetzen abgebrochen (nach rechts gedreht).'); } return; }
+  const np = Math.max(0, Math.min(14, S.pos+d)), ph = Math.floor(np/3)+1;
+  rot += d*30; $('knob').style.transform = `rotate(${rot}deg)`;
+  if(ph===1 && S.phase!==1 && lost()){ S.ask='reset'; S.askUntil=Date.now()+10000; say('Frage: Spiel zurücksetzen? Drücken = ja, nach rechts drehen = nein.'); return; }
+  S.pos = np;
+  if(ph!==S.phase){ if(ph===1){ resetGame(); S.pos=np; say('Phase 1 – Vorbereitung: Spiel zurückgesetzt.'); } else setPhase(ph); }
+  else if(swapAsk()) say('Mittlere Rastung der Pause: Toranzeige tauschen? Drücken = tauschen.');
+  else say(`Rastung ${S.pos%3+1} von 3 in Phase ${S.phase}.`);
+}
+const swapAsk = () => S.phase===3 && S.pos===7 && !S.finished && !S.ask;
+function press(){
+  if(!alive()) return;
+  if(S.ask==='reset'){ resetGame(); say('Spiel zurückgesetzt – Phase 1.'); return; }
+  if(swapAsk()){ S.swapped=!S.swapped; say(S.swapped?'Toranzeige getauscht.':'Toranzeige wieder normal.'); return; }
+  say('Drücken bestätigt nur eine Frage im gelben Kasten.');
+}
+const alive = () => !S.off && !S.sleep && !S.boot;
+function key(k){
+  if(!alive()) return;
+  if(!inGame()){ say(`Taster gesperrt in Phase ${S.phase} (${PH[S.phase-1][0]}). Nur in Phase 2 und 4 aktiv.`); return; }
+  if(k==='clock'){ S.run=!S.run; if(S.run) S.started=true; say(S.run?'Spielzeit läuft.':'Spielzeit angehalten.'); }
+  if(k==='shotR'){ S.shot=SHOT; S.flash=Date.now()+300; say('Shot Clock auf 60 s.'); }
+  if(k==='shotS'){ if(!S.shotRun && S.shot===0){ say('Shot Clock steht auf 0 – erst RESET.'); return; } S.shotRun=!S.shotRun; say(S.shotRun?(S.run?'Shot Clock zählt.':'Shot Clock auf RUN – zählt, sobald die Spielzeit läuft.'):'Shot Clock pausiert.'); }
+}
+function penDown(side, slot){
+  if(!alive()) return;
+  if(!inGame()){ say(`Taster gesperrt in Phase ${S.phase}.`); return; }
+  const t = team(side);
+  if(S.pen[t][slot]>0){ say(`Strafzeit Team ${t}/${slot+1} läuft – 1 s halten zum Löschen.`);
+    return setTimeout(()=>{ if(held[side+'_'+slot]){ S.pen[t][slot]=0; say(`Strafzeit Team ${t}/${slot+1} gelöscht.`); render(); } }, 1000); }
+  S.pen[t][slot]=PEN; say(`Strafzeit Team ${t}/${slot+1}: 90 s (Taster ${side===1?'links':'rechts'}).`);
+}
+const held = {};
+const bind = (id, down, up) => { const el=$(id);
+  el.addEventListener('pointerdown', e=>{ e.preventDefault(); touched=true; el.setPointerCapture?.(e.pointerId); down(); render(); });
+  const u = ()=>{ up&&up(); render(); }; el.addEventListener('pointerup', u); el.addEventListener('pointercancel', u);
+  el.addEventListener('keydown', e=>{ if((e.key===' '||e.key==='Enter') && !e.repeat){ e.preventDefault(); down(); render(); } });
+  el.addEventListener('keyup', e=>{ if(e.key===' '||e.key==='Enter') u(); }); };
+bind('k_clock', ()=>key('clock'));
+bind('k_shotR', ()=>key('shotR'));
+bind('k_shotS', ()=>key('shotS'));
+[['k_L1',1,0],['k_L2',1,1],['k_R1',2,0],['k_R2',2,1]].forEach(([id,side,slot])=>
+  bind(id, ()=>{ held[side+'_'+slot]=true; penDown(side,slot); }, ()=>{ held[side+'_'+slot]=false; }));
+let rot = 0;
+$('eL').onclick = ()=>{ touched=true; turn(-1); render(); };
+$('eR').onclick = ()=>{ touched=true; turn(1); render(); };
+bind('knob', ()=>{ if(S.off||S.boot) return; S.hold=Date.now(); }, ()=>{
+  if(S.hold===null) return; const t=Date.now()-S.hold; S.hold=null;
+  if(t<1000 && !S.sleep) press(); else if(t<5000) say('Herunterfahren abgebrochen (losgelassen).'); });
+$('g1').onclick = ()=>{ if(alive()&&inGame()){ team(1)===1?S.s1++:S.s2++; say('Demo: Tor für die linke Seite.'); } else say('Tore nur in Phase 2 und 4.'); render(); };
+$('g2').onclick = ()=>{ if(alive()&&inGame()){ team(2)===1?S.s1++:S.s2++; say('Demo: Tor für die rechte Seite.'); } else say('Tore nur in Phase 2 und 4.'); render(); };
+$('swReset').onchange = e=>{ if(S.off||S.boot) return; S.sleep=!e.target.checked; S.run=false;
+  e.target.parentElement.lastChild.textContent = e.target.checked?' RESET: Betrieb':' RESET: Schlaf';
+  say(S.sleep?'Schlafzustand: Display und Tafel aus, Status-LED an. Spielstand bleibt erhalten.':'Betrieb: Software läuft wieder, Uhr steht.'); render(); };
+$('swPanel').onchange = e=>{ S.panelOn=e.target.checked; e.target.parentElement.lastChild.textContent = S.panelOn?' Panel-LEDs an':' Panel-LEDs aus'; say(S.panelOn?'Tafel wieder an.':'Tafel dunkel geschaltet (Schalter Panel-LEDs).'); render(); };
+$('power').onclick = ()=>{ S.off=false; S.sleep=!$('swReset').checked; resetGame(); S.boot=Date.now()+4000; say('Strom an – Pi startet, Status-LED blinkt …'); render(); };
+
+function shutdown(){ S.off=true; S.run=false; S.hold=null; say('Pult heruntergefahren. Einschalten nur per Strom aus/ein.'); }
+
+function render(){
+  const now=Date.now(), blink = Math.floor(now/500)%2===0;
+  const sw = S.swapped, L = sw?2:1, R = sw?1:2, sc={1:S.s1,2:S.s2};
+  // Tafel
+  const dataOk = !S.off && !S.sleep && !S.boot;
+  const dark = !S.panelOn || S.sleep || S.boot || S.off;
+  $('board').classList.toggle('off', dark);
+  const noT = S.phase===1||S.phase===3;
+  $('bT').textContent = noT?'--:--':fmt(S.time);
+  $('bL').textContent = S.phase===1?'-':sc[L];
+  $('bR').textContent = S.phase===1?'-':sc[R];
+  $('seg').textContent = noT?'-':(S.time%10);
+  // Display
+  const scr = $('ili'); scr.classList.toggle('dark', !dataOk);
+  if(dataOk){
+    const st = S.run?'LÄUFT':'STOP';
+    $('iL1').textContent = `Halbzeit ${S.half} | Status: Phase ${S.phase} ${st} | ${new Date().toTimeString().slice(0,5)}`;
+    $('iTL').textContent = `Team ${L}:`; $('iTR').textContent = `Team ${R}:`;
+    $('iSL').textContent = String(sc[L]).padStart(2,'0'); $('iSR').textContent = String(sc[R]).padStart(2,'0');
+    $('iT').textContent = noT?'--:--':fmt(S.time);
+    $('iPL').innerHTML = `${S.pen[L][0]}s<br>${S.pen[L][1]}s`; $('iPR').innerHTML = `${S.pen[R][0]}s<br>${S.pen[R][1]}s`;
+    const tick = S.shotRun && S.run && S.shot>0;
+    $('iSh').innerHTML = `${tick?'SHOT':'SHOT II'}<b>${String(S.shot).padStart(2,'0')}</b>`;
+    $('iSh').style.color = S.shot===0?'#ff3b2f':tick?'#4fe0ff':'#fff';
+    let ask=null;
+    const h = S.hold!==null ? now-S.hold : 0;
+    if(h>=1000) ask=[`Herunterfahren in ${Math.floor((5000-h)/1000)+1} s`,'Taster halten','(Loslassen = Abbruch)'];
+    else if(S.ask==='reset') ask=['Spiel zurücksetzen?','Drehregler drücken',`(Abbruch: nach rechts drehen / ${Math.max(0,Math.ceil((S.askUntil-now)/1000))}s)`];
+    else if(swapAsk()) ask=['Toranzeige tauschen?','Drehregler drücken',`(aktuell: ${sw?'getauscht':'normal'})`];
+    $('ask').classList.toggle('on', !!ask);
+    if(ask){ $('askQ').textContent=ask[0]; $('ask').querySelector('.a').textContent=ask[1]; $('askH').textContent=ask[2]; }
+    // Taster-LEDs
+    const led = {k_clock: inGame()&&(S.run||blink), k_shotR: now<S.flash, k_shotS: inGame()&&(tick?blink:true),
+      k_L1: S.pen[team(1)][0]>0, k_L2: S.pen[team(1)][1]>0, k_R1: S.pen[team(2)][0]>0, k_R2: S.pen[team(2)][1]>0};
+    for(const id in led) $(id).classList.toggle('on', led[id]);
+  } else for(const id of ['k_clock','k_shotR','k_shotS','k_L1','k_L2','k_R1','k_R2']) $(id).classList.remove('on');
+  // Phasen-LEDs
+  $('ph').innerHTML = [1,2,3,4,5].map(n=>`<span class="${dataOk&&n===S.phase?'on':''}">${n}</span>`).join('');
+  // Status-LED
+  const sl = $('stLed'); sl.className = '';
+  if(S.boot || (S.sleep && S.hold!==null && !S.off)) sl.className='on blink'; else if(S.sleep && !S.off) sl.className='on';
+  if(touched) showPh(S.phase);
+}
+
+let acc = 0, last = Date.now();
+function loop(){
+  const now = Date.now(), dt = (now-last)*($('swFast').checked?10:1); last = now;
+  if(S.boot && now>S.boot){ S.boot=0; say(S.sleep?'Pi bereit – Schlafzustand (RESET steht auf Schlaf).':'Pi bereit – Software läuft. Phase 1.'); }
+  if(S.hold!==null && now-S.hold>=5000) shutdown();
+  if(S.ask==='reset' && now>S.askUntil){ S.ask=null; say('Frage verfallen (10 s ohne Aktion).'); }
+  if(S.run && alive()){
+    acc += dt;
+    while(acc>=1000){ acc-=1000;
+      S.time=Math.max(0,S.time-1);
+      for(const t of [1,2]) S.pen[t]=S.pen[t].map(x=>Math.max(0,x-1));
+      if(S.shotRun && S.shot>0){ S.shot--; if(!S.shot){ S.shotRun=false; say('Shot Clock abgelaufen!'); } }
+      if(!S.time){ S.run=false; say('Spielzeit abgelaufen!'); break; }
+    }
+  } else acc = 0;
+  render();
+}
+setInterval(loop, 100);
+render();
+
+/* ---------- Hilfe ---------- */
+const FAQ = [
+ ['Anzeigetafel','Die Anzeigetafel ist komplett dunkel','<ol><li>Schalter <b>Panel-LEDs</b> am Pult prüfen – steht er auf aus, wird die Tafel dunkel geschaltet.</li><li>Leuchtet die Status-LED? Dann schläft das Pult (RESET auf Schlaf) – RESET auf Betrieb.</li><li>Kommen 5 s lang keine Daten vom Pult (Pult aus, Netzwerkkabel ab), schaltet die Tafel selbst ab. Kabel und Strom prüfen; sobald wieder Daten kommen, zeigt sie sofort wieder an.</li></ol>','schwarz aus netzwerk kabel'],
+ ['Anzeigetafel','Die Tafel zeigt „--:--“ und „-“ statt Zeit und Toren','<p>Das ist richtig in <b>Phase 1</b> (Vorbereitung) und bei der Zeit auch in <b>Phase 3</b> (Pause). Drehregler 3 Rastungen nach rechts für die 1. Halbzeit.</p>','strich minus'],
+ ['Anzeigetafel','Die Tafel ist zu hell oder zu dunkel','<p>Helligkeit in Stufen 0–9, Standard 4. Einstellen über das Terminal mit <code>LED_bright 4</code> (siehe Technik). Die Stufe gilt für Matrix und 7-Segment-Anzeige.</p>','helligkeit dimmen'],
+ ['Display','Das Display am Pult bleibt dunkel','<ol><li>Status-LED leuchtet: Pult schläft – RESET auf Betrieb.</li><li>Status-LED blinkt: Pi startet noch, etwa eine Minute warten.</li><li>Status-LED aus und Display dunkel: Pult ist heruntergefahren – Strom aus und ein.</li></ol>','bildschirm schwarz ili'],
+ ['Display','Nur das Hintergrundlicht ist an, aber kein Inhalt','<p>Die Software hat das Display nicht übernommen. RESET einmal auf Schlaf und zurück auf Betrieb. Hilft das nicht, Pult per Strom aus/ein neu starten und die Meldungen ansehen (Technik).</p>','weiß leer backlight'],
+ ['Taster','Ein Taster reagiert nicht','<ol><li>Taster wirken nur in <b>Phase 2 und 4</b>. In den anderen Phasen steht im Log „Taster gesperrt“.</li><li>Die Meldung „FEHLER Taster-Expander“ heißt: Die I2C-Verbindung zur Tasterplatine ist gestört (Wackelkontakt, Stecker, Strom). Verkabelung prüfen, dann Strom aus und ein – ein Neustart allein reicht nicht.</li><li>Ist der Taster gar nicht erkannt (Status im Einrichtungsmenü zeigt „x von 7“), <code>tasten_finden.py</code> laufen lassen.</li></ol>','knopf geht nicht i2c expander'],
+ ['Taster','Uhr, Strafzeiten oder Shot Clock schalten von selbst','<p>Typisch für eine gestörte I2C-Leitung: Die Software liest dann Unsinn. Die aktuelle Software erkennt das und sperrt die Taster („FEHLER Taster-Expander“). Steckverbindungen der Tasterplatine prüfen, dann Strom aus und ein.</p>','phantom geister wackelkontakt'],
+ ['Taster','Eine Taster-LED leuchtet, obwohl nichts läuft','<p>Strafzeit-LEDs folgen der Seite. Nach dem Seitentausch leuchtet die LED auf der Seite, auf der das bestrafte Team jetzt steht. In Phase 1 sind alle LEDs aus – leuchten sie dort, ist die Verbindung zur Tasterplatine gestört (siehe oben).</p>','lampe leuchtet'],
+ ['Strafzeit','Strafzeit lässt sich nicht starten','<p>Läuft auf diesem Taster schon eine Strafzeit, startet kurzes Drücken keine neue. Erst <b>1 s halten</b> löscht die laufende, danach startet ein neuer Druck wieder 90 s.</p>','penalty 90'],
+ ['Strafzeit','Strafzeit versehentlich gestartet','<p>Den Taster sofort noch einmal drücken und <b>1 s halten</b> – die Strafzeit wird gelöscht, die LED geht aus.</p>','falsch löschen abbrechen'],
+ ['Strafzeit','Strafzeit läuft nicht weiter','<p>Strafzeiten zählen nur, solange die Spielzeit läuft – wie auf dem Wasser.</p>','steht stehen'],
+ ['Shot Clock','Shot Clock zählt nicht','<ol><li>Sie zählt nur, solange die <b>Spielzeit läuft</b>.</li><li>Steht sie auf 0, bleibt sie stehen: erst <b>RESET</b>, dann RUN.</li><li>Die RUN-LED blinkt, wenn sie wirklich zählt, und leuchtet bei Pause.</li></ol>','shotclock 60'],
+ ['Drehregler','Drehen wechselt die Phase nicht','<ol><li>Während die Uhr läuft, ist der Drehregler gesperrt („Phasenwechsel gesperrt: Uhr läuft“). Erst Spielzeit anhalten.</li><li>Pro Phase sind es 3 Rastungen. Je nach Stellung kann schon die erste Rastung die Phase wechseln.</li></ol>','phase encoder dreh'],
+ ['Drehregler','Die Frage „Spiel zurücksetzen?“ kommt nicht','<p>Sie erscheint nur, wenn es etwas zu verlieren gibt (Tore, gelaufene Uhr, Strafzeit). Nach Spielende (Phase 5 erreicht) wird ohne Frage zurückgesetzt.</p>','reset rückfrage'],
+ ['Drehregler','Die Frage „Toranzeige tauschen?“ kommt nicht','<ol><li>Sie erscheint nur in Phase 3 auf der <b>mittleren</b> der drei Rastungen.</li><li>Nach Spielende kommt sie nicht mehr.</li><li>Ist das Pult auf automatischen Tausch eingestellt, wird ohne Frage getauscht.</li></ol>','seitenwechsel tausch'],
+ ['Ein/Aus','Das Pult lässt sich nicht wieder einschalten','<p>Nach dem Herunterfahren startet der Pi nur durch <b>Strom aus und wieder ein</b>.</p>','start booten'],
+ ['Ein/Aus','Herunterfahren klappt nicht','<p>Steht im Log „Herunterfahren nicht erlaubt“, fehlt die Berechtigung. Im Einrichtungsmenü den Schritt <b>shutdown</b> ausführen.</p>','shutdown herunterfahren'],
+ ['Ein/Aus','Status-LED blinkt dauerhaft','<p>Der Pi startet noch – oder die Software startet nicht. Nach mehr als zwei Minuten: Strom aus und ein, dann im Einrichtungsmenü „Status“ ansehen.</p>','status led boot'],
+ ['Spielstand','Spielstand nach Neustart verloren?','<p>Beim Schlafzustand und beim Neustart der Software bleibt der Spielstand erhalten, die Uhr steht danach. Nach einem <b>Stromausfall</b> ist er weg – er liegt nur im Arbeitsspeicher.</p>','speichern verlust'],
+ ['Spielstand','Tore eintragen','<p>Für Tore gibt es am Pult zurzeit <b>keinen Taster</b>. Die Funktion ist in der Software vorhanden und wird einem Taster zugeordnet, sobald einer verdrahtet ist.</p>','tor goal'],
+ ['Technik','Nach einem Update zeigt die Tafel nichts mehr an','<p>Ändert sich das Datenformat, müssen Pult und Tafel gemeinsam aktualisiert werden. Die neue Firmware (<code>rp2350_scoreboard.uf2</code>) auf den RP2350 spielen.</p>','firmware pico flash uf2'],
+ ['Technik','Neue Dateien auf dem Pult wurden überschrieben','<p>Der Schritt „software“ holt den Stand von GitHub. Vorher fragt er, wenn Dateien abweichen – mit „Nein“ bleibt alles. Überschriebene Dateien liegen in <code>~/backup/</code>.</p>','setup github backup']];
+const cats = [...new Set(FAQ.map(f=>f[0]))];
+$('faq').innerHTML = FAQ.map((f,i)=>`<details id="f${i}"><summary><span class="t">${f[1]}</span><span class="cat">${f[0]}</span></summary><div class="ans">${f[2]}</div></details>`).join('');
+$('tags').innerHTML = cats.map(c=>`<button data-c="${esc(c)}">${esc(c)}</button>`).join('');
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+const plain = FAQ.map(f=>norm(f[0]+' '+f[1]+' '+f[2].replace(/<[^>]+>/g,' ')+' '+f[3]));
+function filter(){
+  const q = norm($('q').value.trim()), words = q.split(/\s+/).filter(Boolean);
+  let n = 0;
+  FAQ.forEach((f,i)=>{
+    const ok = words.every(w=>plain[i].includes(w)), el = $('f'+i);
+    el.style.display = ok?'':'none'; if(ok) n++;
+    const t = el.querySelector('.t');
+    if(words.length){ let h = esc(f[1]); for(const w of words){ const re = new RegExp('('+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi'); h = h.replace(re,'<mark>$1</mark>'); } t.innerHTML = h; }
+    else t.textContent = f[1];
+    if(words.length && ok && n<=2) el.open = true; else if(!words.length) el.open = false;
+  });
+  $('cnt').textContent = words.length ? `${n} Treffer` : `${FAQ.length} Themen`;
+  $('empty').style.display = n?'none':'block';
+}
+$('q').addEventListener('input', filter);
+$('tags').addEventListener('click', e=>{ const c=e.target.dataset?.c; if(!c) return; $('q').value=c; filter(); $('q').focus(); });
+filter();
+
+/* Kopieren */
+document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click', async ()=>{
+  const t = b.previousElementSibling.textContent;
+  try{ await navigator.clipboard.writeText(t); b.textContent='Kopiert'; }catch{ b.textContent='Markieren'; }
+  setTimeout(()=>b.textContent='Kopieren', 1500); }));
+}
+</script>
+</body>
+</html>

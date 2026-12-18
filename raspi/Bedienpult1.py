@@ -750,6 +750,15 @@ class DisplayManager:
 		except Exception as e:
 			print(f"Fehler beim Ausschalten des Displays: {e}")
 
+	@staticmethod
+	def signature(controller: ScoreboardController, prompt=None):
+		"""Alles, was auf dem Display zu sehen ist. Nur wenn sich das ändert, wird neu gezeichnet."""
+		c = controller
+		return (datetime.datetime.now().strftime("%H:%M"), c.time_remaining, c.phase, c.is_running, c.is_timeout,
+				c.current_half, c.sides_swapped, c.score_team1, c.score_team2,
+				c.penalty_team1_1, c.penalty_team1_2, c.penalty_team2_1, c.penalty_team2_2,
+				c.shot_clock, c.shot_ticking, tuple(prompt) if prompt else None)
+
 	def render(self, controller: ScoreboardController, prompt=None):
 		"""Zeichnet die Darstellung auf das Display. prompt: Textzeilen einer Rückfrage (Kasten in der Mitte)."""
 		if not self.device:
@@ -832,6 +841,44 @@ def penalty_target(controller: ScoreboardController, key: str):
 	side, slot = int(key[3]), int(key[5])
 	team = (3 - side) if controller.sides_swapped else side
 	return team, slot
+
+
+class DisplayThread(threading.Thread):
+	"""Zeichnet das Display im Hintergrund - und nur, wenn sich etwas geändert hat.
+	Ein Bild braucht auf dem Pi Zero über 100 ms. Liefe das in der Hauptschleife, würden
+	Taster und LEDs entsprechend träge reagieren."""
+
+	def __init__(self, display: DisplayManager, controller: ScoreboardController):
+		super().__init__(name="display", daemon=True)
+		self.display = display
+		self.controller = controller
+		self.prompt = None              # von der Hauptschleife gesetzt
+		self._stop_evt = threading.Event()
+		self._times = []
+
+	def run(self):
+		last = None
+		while not self._stop_evt.is_set():
+			prompt = self.prompt
+			try:
+				sig = DisplayManager.signature(self.controller, prompt)
+				if sig != last:
+					t0 = time.perf_counter()
+					self.display.render(self.controller, prompt)
+					last = sig
+					if len(self._times) < 20:
+						self._times.append(time.perf_counter() - t0)
+						if len(self._times) == 20:
+							print(f"[PERF] Display: Ø {sum(self._times) / 20 * 1000:.0f} ms je Bild "
+								  "(läuft im Hintergrund, Taster bleiben schnell)")
+			except Exception as e:
+				print(f"Fehler beim Zeichnen des Displays: {e}")
+				time.sleep(1)
+			self._stop_evt.wait(0.02)
+
+	def stop(self):
+		self._stop_evt.set()
+		self.join(timeout=2)
 
 
 def handle_hardware_inputs(panel: ButtonPanel, controller: ScoreboardController, ui: dict):
@@ -926,6 +973,9 @@ def main(sim_file=None):
 		raise SystemExit(0)
 	signal.signal(signal.SIGTERM, _on_sigterm)
 
+	display_thread = DisplayThread(display, controller)  # Display zeichnet im Hintergrund
+	display_thread.start()
+
 	try:
 		while True:
 			# 1. Spiellogik aktualisieren
@@ -982,14 +1032,15 @@ def main(sim_file=None):
 				prompt = [f"Herunterfahren in {rest} s", "Taster halten", "(Loslassen = Abbruch)"]
 
 			# 5b. Display
-			display.render(controller, prompt)
+			display_thread.prompt = prompt
 
-			time.sleep(0.05)
+			time.sleep(0.02)
 
 	except KeyboardInterrupt:
 		print("\nProgramm durch Benutzer beendet.")
 	finally:
 		udp_sender.stop_and_blank()  # Panel-LEDs (Matrix + 7-Segment) ausschalten
+		display_thread.stop()        # erst Zeichnen beenden, dann Display ausschalten
 		display.shutdown()
 		phase_leds.show(0)           # Phasen-LEDs aus
 		panel.off()                  # Taster-LEDs aus
