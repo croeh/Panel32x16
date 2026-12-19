@@ -208,7 +208,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
 
     <div class="ctl">
      <div class="keys">
-      <button class="key wide" id="k_clock"><i></i>Spielzeit RUN/PAUSE</button>
+      <button class="key wide" id="k_clock"><i></i>Spielzeit START/TIMEOUT</button>
       <button class="key" id="k_L1"><i></i>Strafe links 1</button>
       <button class="key" id="k_shotR"><i></i>Shot RESET</button>
       <button class="key" id="k_R1"><i></i>Strafe rechts 1</button>
@@ -250,7 +250,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
    <li><svg class="ico" viewBox="0 0 60 46"><rect x="4" y="10" width="40" height="26" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="52" cy="23" r="5" fill="var(--acc)"><animate attributeName="opacity" values="1;0;1" dur="1s" repeatCount="indefinite"/></circle></svg><b>Strom einschalten</b>Die Status-LED blinkt, solange der Pi startet (etwa eine Minute).</li>
    <li><svg class="ico" viewBox="0 0 60 46"><rect x="8" y="16" width="44" height="14" rx="7" fill="none" stroke="currentColor" stroke-width="3"/><circle r="5" cy="23" fill="var(--acc)"><animate attributeName="cx" values="16;44;44" dur="2.5s" repeatCount="indefinite"/></circle></svg><b>RESET-Schalter auf Betrieb</b>Status-LED geht aus, Display und Anzeigetafel gehen an. Die Tafel zeigt überall „-“.</li>
    <li><svg class="ico" viewBox="0 0 60 46"><g class="rot"><circle cx="30" cy="30" r="13" fill="none" stroke="currentColor" stroke-width="3" transform="translate(0,-7)"/><rect x="28.5" y="11" width="3" height="8" fill="var(--acc)"/></g></svg><b>Drehregler 3 Rastungen nach rechts</b>Phase 2 – 1. Halbzeit. Die Uhr steht auf voller Halbzeitlänge, die Spielzeit-LED blinkt.</li>
-   <li><svg class="ico" viewBox="0 0 60 46"><circle cx="30" cy="23" r="15" fill="var(--acc)"/><path d="M26 16v14l11-7z" fill="#fff"/></svg><b>Spielzeit RUN/PAUSE drücken</b>Die Uhr läuft, die LED leuchtet dauerhaft. Nochmal drücken hält die Uhr an.</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><circle cx="30" cy="23" r="15" fill="var(--acc)"/><path d="M26 16v14l11-7z" fill="#fff"/></svg><b>Spielzeit START/TIMEOUT drücken</b>Die Uhr läuft, die LED leuchtet dauerhaft. Nochmal drücken: Timeout – die Uhr steht und wird an der Tafel rot.</li>
    <li><svg class="ico" viewBox="0 0 60 46"><circle cx="18" cy="23" r="9" fill="var(--acc)"><animate attributeName="opacity" values="1;1;.2" dur="3s" repeatCount="indefinite"/></circle><text x="32" y="29" font-size="16" font-weight="700" fill="currentColor">90s</text></svg><b>Strafzeit: Taster der Seite drücken</b>Startet 90 s, die LED leuchtet bis zum Ablauf. 1 s halten löscht eine laufende Strafzeit.</li>
    <li><svg class="ico" viewBox="0 0 60 46"><text x="6" y="30" font-size="18" font-weight="800" fill="currentColor">3:1</text><path d="M36 16h16M52 16l-5-4M52 16l-5 4M52 30H36M36 30l5-4M36 30l5 4" stroke="var(--acc)" stroke-width="2.5" fill="none"/></svg><b>Halbzeitpause</b>3 Rastungen nach rechts: Phase 3. Auf der mittleren Rastung fragt das Display „Toranzeige tauschen?“ – drücken tauscht.</li>
    <li><svg class="ico" viewBox="0 0 60 46"><g class="rot"><circle cx="30" cy="30" r="13" fill="none" stroke="currentColor" stroke-width="3" transform="translate(0,-7)"/><rect x="28.5" y="11" width="3" height="8" fill="var(--acc)"/></g></svg><b>2. Halbzeit und Spielende</b>Weiter nach rechts: Phase 4 (2. Halbzeit), danach Phase 5 (Spielende, Endstand).</li>
@@ -269,7 +269,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
    <div class="part" style="border-color:#fff"><h3>Sieben Leuchttaster</h3><p style="color:#dcecf8">Spielzeit, je zwei Strafzeiten links und rechts, Shot Clock RESET und RUN/PAUSE. Jede LED zeigt den Zustand.</p></div>
    <div class="part" style="border-color:#fff"><h3>Schalter und Status-LED</h3><p style="color:#dcecf8">RESET legt das Pult schlafen, Panel-LEDs schaltet die Tafel dunkel. Die Status-LED zeigt Start, Schlaf und Betrieb.</p></div>
    <div class="part" style="border-color:#fff"><h3>Anzeigetafel</h3><p style="color:#dcecf8">LED-Matrix mit Spielzeit und Toren, dazu eine 7-Segment-Anzeige für die Sekunden. Die Helligkeit wird vom Pult vorgegeben.</p></div>
-   <div class="part" style="border-color:#fff"><h3>Spielstand gesichert</h3><p style="color:#dcecf8">Der Spielstand bleibt bei einem Neustart der Software erhalten (die Uhr steht dann). Nach einem Stromausfall beginnt alles neu.</p></div>
+   <div class="part" style="border-color:#fff"><h3>Spielstand gesichert</h3><p style="color:#dcecf8">Der Spielstand bleibt bei einem Neustart der Software erhalten. Das Pult startet in Phase 1 und fragt, ob das Spiel übernommen werden soll. Nach einem Stromausfall beginnt alles neu.</p></div>
   </div>
  </div>
 </section>
@@ -290,7 +290,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
   <table class="stack">
    <thead><tr><th>Taster</th><th>Drücken</th><th>LED</th></tr></thead>
    <tbody>
-    <tr><td><b>Spielzeit RUN/PAUSE</b></td><td>Startet bzw. hält die Spielzeit an.</td><td><span class="lamp"></span>leuchtet: Zeit läuft<br><span class="lamp blink"></span>blinkt: Zeit steht oder noch nicht gestartet</td></tr>
+    <tr><td><b>Spielzeit START/TIMEOUT</b></td><td>Startet die Spielzeit bzw. hält sie an (Timeout). Bei 00:00 ohne Funktion – weiter mit dem Drehregler.</td><td><span class="lamp"></span>leuchtet: Zeit läuft<br><span class="lamp blink"></span>blinkt: Timeout oder noch nicht gestartet</td></tr>
     <tr><td><b>Strafzeit links 1 und 2</b><br>Strafzeit rechts 1 und 2</td><td>Startet eine Strafzeit von 90 s für das Team auf dieser Seite. Läuft dort schon eine: <b>1 s halten löscht sie</b>, kurzes Drücken ändert nichts.</td><td><span class="lamp"></span>leuchtet, solange die Strafzeit läuft</td></tr>
     <tr><td><b>Shot Clock RESET</b></td><td>Setzt die Shot Clock auf 60 s.</td><td><span class="lamp fl"></span>leuchtet kurz zur Bestätigung</td></tr>
     <tr><td><b>Shot Clock RUN/PAUSE</b></td><td>Startet bzw. pausiert die Shot Clock. Sie zählt nur, solange auch die Spielzeit läuft, und bleibt bei 0 stehen (dann RESET).</td><td><span class="lamp blink"></span>blinkt: zählt<br><span class="lamp"></span>leuchtet: Pause</td></tr>
@@ -329,7 +329,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
     <tr><td></td><td><span class="lamp offl"></span>aus</td><td>Software läuft – oder der Pi ist ausgeschaltet.</td></tr>
     <tr><td><b>Tafel: Zeit</b></td><td>--:--</td><td>Phase 1 (Vorbereitung) und Phase 3 (Pause).</td></tr>
     <tr><td><b>Tafel: Tore</b></td><td>-</td><td>Phase 1: noch kein Spiel.</td></tr>
-    <tr><td><b>7-Segment</b></td><td>-</td><td>Phase 1 und 3, sonst die Einerstelle der Sekunden. Grün, beim Timeout rot.</td></tr>
+    <tr><td><b>7-Segment</b></td><td>-</td><td>Phase 1 und 3, sonst die Einerstelle der Sekunden. Grün, bei Timeout (Uhr steht) rot – wie die Zeit auf der Tafel.</td></tr>
     <tr><td><b>Tafel ganz dunkel</b></td><td>–</td><td>Panel-LEDs-Schalter aus, Pult schläft, ist heruntergefahren oder seit 5 s keine Daten.</td></tr>
     <tr><td><b>Display: Shot Clock</b></td><td>cyan · weiß · rot</td><td>zählt · Pause („SHOT II“) · abgelaufen.</td></tr>
     <tr><td><b>Phasen-LEDs</b></td><td>eine leuchtet</td><td>Aktuelle Phase 1–5 (falls die Zusatzplatine eingebaut ist).</td></tr>
@@ -344,7 +344,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
   <h2>Einschalten, Pause, Ausschalten</h2>
   <div class="grid2">
    <div><h3>Einschalten</h3><p>Strom an. Die Status-LED blinkt, bis der Pi bereit ist. Steht RESET auf Betrieb, startet die Software von selbst; steht er auf Schlaf, leuchtet die LED und das Pult wartet.</p></div>
-   <div><h3>Kurze Pause – Schlafzustand</h3><p>RESET auf Schlaf: Display, Hintergrundlicht und Tafel gehen aus, die Status-LED leuchtet. Der Spielstand bleibt erhalten. RESET auf Betrieb holt alles zurück – die Uhr steht dann.</p></div>
+   <div><h3>Kurze Pause – Schlafzustand</h3><p>RESET auf Schlaf: Display, Hintergrundlicht und Tafel gehen aus, die Status-LED leuchtet. Der Spielstand bleibt erhalten. RESET auf Betrieb: Das Pult startet in Phase 1 und fragt „Spiel übernehmen?“. Drehen wählt JA oder NEIN, drücken bestätigt. Bei JA sind Tore und alle Zeiten wieder da, die Uhr steht.</p></div>
    <div><h3>Ausschalten</h3><p>Drehregler 5 s halten (im Betrieb mit Countdown im Display, im Schlaf blinkt die Status-LED). Das Pult fährt herunter, Tafel und Display werden dunkel. <b>Wieder einschalten geht nur durch Strom aus und ein.</b></p></div>
   </div>
  </div>
@@ -426,7 +426,7 @@ showPh(1);
 const HALF = 420, PEN = 90, SHOT = 60;
 const S = {pos:0, phase:1, run:false, time:HALF, half:1, s1:0, s2:0, pen:{1:[0,0],2:[0,0]}, shot:SHOT, shotRun:false,
   swapped:false, started:false, finished:false, ask:null, askUntil:0, sleep:false, off:false, boot:0, panelOn:true,
-  flash:0, hold:null};
+  flash:0, hold:null, saved:null, yes:true};
 let touched = false;
 const say = t => { $('log').textContent = t; };
 const inGame = () => S.phase===2 || S.phase===4;
@@ -445,6 +445,7 @@ function setPhase(p){
 }
 function turn(d){
   if(!alive()) return;
+  if(S.ask==='resume'){ S.yes = d<0; rot += d*30; $('knob').style.transform = `rotate(${rot}deg)`; say(S.yes?'Auswahl: JA. Drücken bestätigt.':'Auswahl: NEIN. Drücken bestätigt.'); return; }
   if(S.run){ say('Phasenwechsel gesperrt: Uhr läuft. Erst Spielzeit anhalten.'); return; }
   if(S.ask==='reset'){ if(d>0){ S.ask=null; say('Zurücksetzen abgebrochen (nach rechts gedreht).'); } return; }
   const np = Math.max(0, Math.min(14, S.pos+d)), ph = Math.floor(np/3)+1;
@@ -458,6 +459,7 @@ function turn(d){
 const swapAsk = () => S.phase===3 && S.pos===7 && !S.finished && !S.ask;
 function press(){
   if(!alive()) return;
+  if(S.ask==='resume'){ S.ask=null; if(S.yes) Object.assign(S,S.saved); S.saved=null; say(S.yes?'Letztes Spiel übernommen, Uhr steht.':'Neues Spiel – Phase 1.'); return; }
   if(S.ask==='reset'){ resetGame(); say('Spiel zurückgesetzt – Phase 1.'); return; }
   if(swapAsk()){ S.swapped=!S.swapped; say(S.swapped?'Toranzeige getauscht.':'Toranzeige wieder normal.'); return; }
   say('Drücken bestätigt nur eine Frage im gelben Kasten.');
@@ -466,7 +468,7 @@ const alive = () => !S.off && !S.sleep && !S.boot;
 function key(k){
   if(!alive()) return;
   if(!inGame()){ say(`Taster gesperrt in Phase ${S.phase} (${PH[S.phase-1][0]}). Nur in Phase 2 und 4 aktiv.`); return; }
-  if(k==='clock'){ S.run=!S.run; if(S.run) S.started=true; say(S.run?'Spielzeit läuft.':'Spielzeit angehalten.'); }
+  if(k==='clock'){ if(!S.run && S.time===0){ say('Zeit ist abgelaufen (00:00) – weiter mit dem Drehregler.'); return; } S.run=!S.run; if(S.run) S.started=true; say(S.run?'Spielzeit läuft.':'Timeout: Spielzeit angehalten.'); }
   if(k==='shotR'){ S.shot=SHOT; S.flash=Date.now()+300; say('Shot Clock auf 60 s.'); }
   if(k==='shotS'){ if(!S.shotRun && S.shot===0){ say('Shot Clock steht auf 0 – erst RESET.'); return; } S.shotRun=!S.shotRun; say(S.shotRun?(S.run?'Shot Clock zählt.':'Shot Clock auf RUN – zählt, sobald die Spielzeit läuft.'):'Shot Clock pausiert.'); }
 }
@@ -498,10 +500,12 @@ bind('knob', ()=>{ if(S.off||S.boot) return; S.hold=Date.now(); }, ()=>{
 $('g1').onclick = ()=>{ if(alive()&&inGame()){ team(1)===1?S.s1++:S.s2++; say('Demo: Tor für die linke Seite.'); } else say('Tore nur in Phase 2 und 4.'); render(); };
 $('g2').onclick = ()=>{ if(alive()&&inGame()){ team(2)===1?S.s1++:S.s2++; say('Demo: Tor für die rechte Seite.'); } else say('Tore nur in Phase 2 und 4.'); render(); };
 $('swReset').onchange = e=>{ if(S.off||S.boot) return; S.sleep=!e.target.checked; S.run=false;
+  if(!S.sleep && !S.saved && lost()){ const {phase,pos,time,half,s1,s2,pen,shot,shotRun,swapped,started,finished}=S;
+    const saved={phase,pos,time,half,s1,s2,pen,shot,shotRun,swapped,started,finished}; resetGame(); S.saved=saved; S.ask='resume'; S.yes=true; }
   e.target.parentElement.lastChild.textContent = e.target.checked?' RESET: Betrieb':' RESET: Schlaf';
-  say(S.sleep?'Schlafzustand: Display und Tafel aus, Status-LED an. Spielstand bleibt erhalten.':'Betrieb: Software läuft wieder, Uhr steht.'); render(); };
+  say(S.sleep?'Schlafzustand: Display und Tafel aus, Status-LED an. Spielstand bleibt erhalten.':(S.ask==='resume'?'Betrieb: Phase 1 mit der Frage „Spiel übernehmen?“. Drehen = wählen, drücken = OK.':'Betrieb: Software läuft wieder, Phase 1.')); render(); };
 $('swPanel').onchange = e=>{ S.panelOn=e.target.checked; e.target.parentElement.lastChild.textContent = S.panelOn?' Panel-LEDs an':' Panel-LEDs aus'; say(S.panelOn?'Tafel wieder an.':'Tafel dunkel geschaltet (Schalter Panel-LEDs).'); render(); };
-$('power').onclick = ()=>{ S.off=false; S.sleep=!$('swReset').checked; resetGame(); S.boot=Date.now()+4000; say('Strom an – Pi startet, Status-LED blinkt …'); render(); };
+$('power').onclick = ()=>{ S.off=false; S.sleep=!$('swReset').checked; resetGame(); S.saved=null; S.boot=Date.now()+4000; say('Strom an – Pi startet, Status-LED blinkt …'); render(); };
 
 function shutdown(){ S.off=true; S.run=false; S.hold=null; say('Pult heruntergefahren. Einschalten nur per Strom aus/ein.'); }
 
@@ -517,10 +521,11 @@ function render(){
   $('bL').textContent = S.phase===1?'-':sc[L];
   $('bR').textContent = S.phase===1?'-':sc[R];
   $('seg').textContent = noT?'-':(S.time%10);
+  $('bT').style.color = $('seg').style.color = inGame()&&!S.run ? '#ff3b2f' : '';
   // Display
   const scr = $('ili'); scr.classList.toggle('dark', !dataOk);
   if(dataOk){
-    const st = S.run?'LÄUFT':'STOP';
+    const st = S.run?'LÄUFT':inGame()?'TIMEOUT':'';
     $('iL1').textContent = `Halbzeit ${S.half} | Status: Phase ${S.phase} ${st} | ${new Date().toTimeString().slice(0,5)}`;
     $('iTL').textContent = `Team ${L}:`; $('iTR').textContent = `Team ${R}:`;
     $('iSL').textContent = String(sc[L]).padStart(2,'0'); $('iSR').textContent = String(sc[R]).padStart(2,'0');
@@ -532,6 +537,7 @@ function render(){
     let ask=null;
     const h = S.hold!==null ? now-S.hold : 0;
     if(h>=1000) ask=[`Herunterfahren in ${Math.floor((5000-h)/1000)+1} s`,'Taster halten','(Loslassen = Abbruch)'];
+    else if(S.ask==='resume') ask=['Spiel übernehmen?',S.yes?'[ JA ]  nein':'ja  [ NEIN ]','Drehen = wählen, Drücken = OK'];
     else if(S.ask==='reset') ask=['Spiel zurücksetzen?','Drehregler drücken',`(Abbruch: nach rechts drehen / ${Math.max(0,Math.ceil((S.askUntil-now)/1000))}s)`];
     else if(swapAsk()) ask=['Toranzeige tauschen?','Drehregler drücken',`(aktuell: ${sw?'getauscht':'normal'})`];
     $('ask').classList.toggle('on', !!ask);
@@ -589,7 +595,7 @@ const FAQ = [
  ['Ein/Aus','Das Pult lässt sich nicht wieder einschalten','<p>Nach dem Herunterfahren startet der Pi nur durch <b>Strom aus und wieder ein</b>.</p>','start booten'],
  ['Ein/Aus','Herunterfahren klappt nicht','<p>Steht im Log „Herunterfahren nicht erlaubt“, fehlt die Berechtigung. Im Einrichtungsmenü den Schritt <b>shutdown</b> ausführen.</p>','shutdown herunterfahren'],
  ['Ein/Aus','Status-LED blinkt dauerhaft','<p>Der Pi startet noch – oder die Software startet nicht. Nach mehr als zwei Minuten: Strom aus und ein, dann im Einrichtungsmenü „Status“ ansehen.</p>','status led boot'],
- ['Spielstand','Spielstand nach Neustart verloren?','<p>Beim Schlafzustand und beim Neustart der Software bleibt der Spielstand erhalten, die Uhr steht danach. Nach einem <b>Stromausfall</b> ist er weg – er liegt nur im Arbeitsspeicher.</p>','speichern verlust'],
+ ['Spielstand','Spielstand nach Neustart verloren?','<p>Beim Schlafzustand und beim Neustart der Software bleibt der Spielstand erhalten: Die Frage „Spiel übernehmen?“ mit JA bestätigen, die Uhr steht danach. Nach einem beendeten Spiel kommt die Frage nicht. Nach einem <b>Stromausfall</b> ist er weg – er liegt nur im Arbeitsspeicher.</p>','speichern verlust'],
  ['Spielstand','Tore eintragen','<p>Für Tore gibt es am Pult zurzeit <b>keinen Taster</b>. Die Funktion ist in der Software vorhanden und wird einem Taster zugeordnet, sobald einer verdrahtet ist.</p>','tor goal'],
  ['Technik','Nach einem Update zeigt die Tafel nichts mehr an','<p>Ändert sich das Datenformat, müssen Pult und Tafel gemeinsam aktualisiert werden. Die neue Firmware (<code>rp2350_scoreboard.uf2</code>) auf den RP2350 spielen.</p>','firmware pico flash uf2'],
  ['Technik','Neue Dateien auf dem Pult wurden überschrieben','<p>Der Schritt „software“ holt den Stand von GitHub. Vorher fragt er, wenn Dateien abweichen – mit „Nein“ bleibt alles. Überschriebene Dateien liegen in <code>~/backup/</code>.</p>','setup github backup']];

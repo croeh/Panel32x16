@@ -104,7 +104,7 @@ class SimulationRunner:
 
 	def _wait(self, sim_seconds: float, then=None):
 		"""Nicht-blockierendes Warten (in simulierter Zeit)."""
-		self._wait_until = time.time() + sim_seconds / self.speed_factor
+		self._wait_until = time.monotonic() + sim_seconds / self.speed_factor
 		self._on_wait_done = then
 
 	# ------------------------------------------------------------------ Events
@@ -125,8 +125,6 @@ class SimulationRunner:
 
 	def _end_timeout(self):
 		c = self.controller
-		if c.is_timeout:
-			c.toggle_timeout()
 		if not c.is_running:
 			c.toggle_start_stop()
 
@@ -154,8 +152,8 @@ class SimulationRunner:
 
 		elif action == "TIMEOUT":
 			sim_timeout_sec = int(ev.get("duration_sim_sec", 10))
-			if not c.is_timeout:
-				c.toggle_timeout()
+			if c.is_running:
+				c.toggle_start_stop()  # Timeout = Countdown angehalten
 			print(f"[SIM] Timeout aktiv für {sim_timeout_sec} simulierte Sekunden...")
 			self._wait(sim_timeout_sec, then=self._end_timeout)
 
@@ -192,7 +190,7 @@ class SimulationRunner:
 
 		# Laufende Wartezeit (Timeout / Halbzeitpause)
 		if self._wait_until is not None:
-			if time.time() < self._wait_until:
+			if time.monotonic() < self._wait_until:
 				return True
 			self._wait_until = None
 			callback, self._on_wait_done = self._on_wait_done, None

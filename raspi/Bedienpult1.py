@@ -15,6 +15,7 @@ import json
 import os
 import signal
 import subprocess
+import sys
 import threading
 from smbus2 import SMBus
 import RPi.GPIO as GPIO
@@ -43,7 +44,7 @@ RESET_CONFIRM_TIMEOUT_SEC = 10  # Rückfrage "Spiel zurücksetzen?" verfällt na
 # Belegung kommt aus tasten.json (erzeugt von tasten_finden.py) - nach Umverdrahtung dort neu erkennen
 BUTTON_MAP_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tasten.json")
 BUTTON_NAMES = {
-	"clock_run":  "Spielzeit RUN/PAUSE",
+	"clock_run":  "Spielzeit START/TIMEOUT",
 	"pen1_1":     "Strafzeit links (Team 1) - Taster 1",
 	"pen1_2":     "Strafzeit links (Team 1) - Taster 2",
 	"pen2_1":     "Strafzeit rechts (Team 2) - Taster 1",
@@ -454,6 +455,54 @@ class PhaseSelector:
 		return None
 
 
+class ResumePrompt:
+	"""Frage nach einem Neustart der Software: letztes Spiel übernehmen?
+	Die Software startet immer in Phase 1. Gab es ein begonnenes, nicht beendetes Spiel, wird gefragt:
+	Drehen wählt (links = JA, rechts = NEIN), Drücken bestätigt. Bis zur Antwort bleibt die
+	Sicherung unangetastet - auch ein weiterer Neustart verliert nichts."""
+
+	def __init__(self, controller):
+		self.c = controller
+		self.data = None      # gespeichertes Spiel, solange die Frage offen ist
+		self.yes = True
+		self.info = ""
+		data = controller.read_state()
+		if data is None:
+			return
+		saved = ScoreboardController()
+		if saved.apply_state(data) and saved.needs_reset_confirm():
+			self.data = data
+			left, right = saved.score_team1, saved.score_team2
+			if saved.sides_swapped:
+				left, right = right, left
+			clock = "" if saved.phase not in GAME_PHASES else \
+				f", {saved.time_remaining // 60:02d}:{saved.time_remaining % 60:02d}"
+			self.info = f"{PHASE_NAMES[saved.phase]}, Stand {left}:{right}{clock}"
+			print(f"[LOG] Letztes Spiel gefunden ({self.info}). Übernehmen? Drehregler: drehen = wählen, drücken = OK.")
+
+	@property
+	def active(self) -> bool:
+		return self.data is not None
+
+	def update(self, steps: int, pressed: bool) -> bool:
+		"""Liefert True, wenn die Frage gerade beantwortet wurde."""
+		if steps:
+			self.yes = steps < 0
+		if not pressed:
+			return False
+		if self.yes:
+			self.c.apply_state(self.data)
+			print(f"[LOG] Letztes Spiel übernommen: {self.info} (Uhr steht).")
+		else:
+			print("[LOG] Letztes Spiel verworfen - neues Spiel in Phase 1.")
+		self.data = None
+		return True
+
+	def prompt_lines(self):
+		choice = "[ JA ]     nein" if self.yes else "  ja     [ NEIN ]"
+		return ["Spiel übernehmen?", choice, self.info, "Drehen = wählen, Drücken = OK"]
+
+
 class ScoreboardController:
 	"""Zentrale Logik-Klasse zur Verwaltung des Spiel- und Zeitstatus[cite: 12]."""
 
@@ -462,8 +511,7 @@ class ScoreboardController:
 		self.score_team2 = 0
 		self.game_duration_sec = game_duration_minutes * 60
 		self.time_remaining = self.game_duration_sec
-		self.is_running = False
-		self.is_timeout = False
+		self.is_running = False   # Countdown läuft; steht er in einer Halbzeit, ist Timeout (is_timeout)
 		self.current_half = 1
 		self.phase = PHASE_PREP   # Spielphase 1..5 (Drehgeber bzw. Simulation)
 		self.sides_swapped = False  # Toranzeige getauscht (Seitenwechsel), siehe SIDE_SWAP_MODE
@@ -483,14 +531,18 @@ class ScoreboardController:
 
 		# Flag für Simulationsmodus
 		self.simulation_active = False
-		self.last_tick = time.time()
 
 		#Simulation des Spielablaufes 
 		self.simulation_active = False
 		self.time_scale = 1.0	  # >1 = Simulation läuft schneller
 		self._tick_accum = 0.0
-		self.last_tick = time.time()
+		# monotonic statt time(): Die Pi-Uhr springt, wenn sie nach dem Start per Netzwerk gestellt wird
+		self.last_tick = time.monotonic()
 
+	@property
+	def is_timeout(self) -> bool:
+		"""Timeout = Countdown steht in einer Halbzeit. Pause, Stopp und Timeout sind derselbe Zustand."""
+		return self.phase in GAME_PHASES and not self.is_running
 
 	@property
 	def game_state_mode(self) -> int:
@@ -503,7 +555,6 @@ class ScoreboardController:
 		self.score_team2 = 0
 		self.time_remaining = self.game_duration_sec
 		self.is_running = False
-		self.is_timeout = False
 		self.current_half = 1
 		self.phase = PHASE_PREP
 		self.sides_swapped = False
@@ -534,7 +585,6 @@ class ScoreboardController:
 				return
 			self.phase = new_phase
 			self.is_running = False
-			self.is_timeout = False
 			self.shot_running = False
 			if new_phase in (PHASE_FIRST_HALF, PHASE_SECOND_HALF):
 				self.shot_clock = SHOT_CLOCK_SEC
@@ -564,7 +614,7 @@ class ScoreboardController:
 	# --- Spielzustand im RAM sichern / laden ---
 	PERSIST_FIELDS = (
 		"phase", "score_team1", "score_team2", "time_remaining", "current_half",
-		"is_timeout", "game_duration_sec", "sides_swapped", "game_started", "game_finished",
+		"game_duration_sec", "sides_swapped", "game_started", "game_finished",
 		"penalty_team1_1", "penalty_team1_2", "penalty_team2_1", "penalty_team2_2",
 		"shot_clock", "shot_running",
 	)
@@ -582,34 +632,43 @@ class ScoreboardController:
 		except OSError as e:
 			print(f"Fehler beim Speichern des Spielzustands: {e}")
 
-	def load_state(self, path: str = STATE_FILE) -> bool:
-		"""Übernimmt einen gespeicherten Zustand. Die Uhr ist danach immer gestoppt."""
+	@staticmethod
+	def read_state(path: str = STATE_FILE):
+		"""Liest einen gespeicherten Zustand, ohne ihn zu übernehmen. None = keiner vorhanden/lesbar."""
 		try:
 			with open(path, encoding="utf-8") as f:
 				data = json.load(f)
+			if not isinstance(data, dict):
+				raise ValueError("unerwarteter Inhalt")
+			return data
 		except FileNotFoundError:
-			return False
+			return None
 		except (OSError, ValueError) as e:
 			print(f"Gespeicherter Spielzustand nicht lesbar, starte neu: {e}")
+			return None
+
+	def apply_state(self, data: dict) -> bool:
+		"""Übernimmt einen gelesenen Zustand. Der Countdown steht danach immer (Timeout)."""
+		try:
+			values = {name: type(getattr(self, name))(data[name]) for name in self.PERSIST_FIELDS if name in data}
+		except (TypeError, ValueError) as e:
+			print(f"Gespeicherter Spielzustand unbrauchbar, starte neu: {e}")
 			return False
-		for name in self.PERSIST_FIELDS:
-			if name in data:
-				setattr(self, name, type(getattr(self, name))(data[name]))
+		for name, value in values.items():
+			setattr(self, name, value)
 		self.phase = max(PHASE_PREP, min(PHASE_END, self.phase))
 		self.is_running = False
-		print(f"[LOG] Spielzustand übernommen: Phase {self.phase} ({PHASE_NAMES[self.phase]}), "
-			  f"Stand {self.score_team1}:{self.score_team2}, Zeit {self.time_remaining // 60:02d}:{self.time_remaining % 60:02d} (Uhr gestoppt)")
 		return True
 
 	def toggle_start_stop(self):
-		"""Schaltet den Countdown ein und aus[cite: 2]."""
-		if self.is_timeout:
-			print("[LOG] Start nicht möglich: Spiel befindet sich im Timeout.")
+		"""Startet den Countdown bzw. hält ihn an (= Timeout)."""
+		if not self.is_running and self.time_remaining <= 0:
+			print("[LOG] Zeit ist abgelaufen (00:00) - weiter mit dem Drehregler.")
 			return
 		self.is_running = not self.is_running
 		if self.is_running:
 			self.game_started = True
-		print(f"[LOG] Spielzeit {'gestartet' if self.is_running else 'gestoppt'}.")
+		print("[LOG] Spielzeit läuft." if self.is_running else "[LOG] Timeout: Spielzeit angehalten.")
 
 	def goal_team1(self):
 		"""Erhöht den Torzähler für Mannschaft 1 (Max 19)[cite: 7, 8]."""
@@ -622,15 +681,6 @@ class ScoreboardController:
 		if self.score_team2 < 19:
 			self.score_team2 += 1
 			print(f"[LOG] Tor Team 2! Neuer Stand: {self.score_team1}:{self.score_team2}")
-
-	def toggle_timeout(self):
-		"""Aktiviert oder beendet das Timeout."""
-		self.is_timeout = not self.is_timeout
-		if self.is_timeout:
-			self.is_running = False
-			print("[LOG] Timeout aktiviert. Uhr angehalten.")
-		else:
-			print("[LOG] Timeout beendet.")
 
 	def trigger_penalty_team1(self):
 		"""Aktiviert eine Strafzeit für Team 1 (z. B. 90 Sekunden)."""
@@ -665,8 +715,8 @@ class ScoreboardController:
 
 	@property
 	def shot_ticking(self) -> bool:
-		"""Shot Clock zählt gerade wirklich (RUN und Spielzeit läuft, kein Timeout)."""
-		return self.shot_running and self.is_running and not self.is_timeout and self.shot_clock > 0
+		"""Shot Clock zählt gerade wirklich (RUN und Spielzeit läuft)."""
+		return self.shot_running and self.is_running and self.shot_clock > 0
 
 	def shot_clock_reset(self):
 		self.shot_clock = SHOT_CLOCK_SEC
@@ -683,7 +733,7 @@ class ScoreboardController:
 		"""Aktualisiert Spielzeit und Strafzeiten sekündlich im Hintergrund."""
 		"""Aktualisiert Spielzeit und Strafzeiten sekündlich (skaliert mit time_scale)."""
 
-		now = time.time()
+		now = time.monotonic()
 		self._tick_accum += (now - self.last_tick) * self.time_scale
 		self.last_tick = now
 
@@ -693,13 +743,12 @@ class ScoreboardController:
 		int_delta = int(self._tick_accum)
 		self._tick_accum -= int_delta
 
-		if self.is_running and not self.is_timeout:
-			if self.time_remaining > 0:
-				self.time_remaining -= int_delta
-				if self.time_remaining <= 0:
-					self.time_remaining = 0
-					self.is_running = False
-					print("[LOG] Spielzeit abgelaufen!")
+		if self.is_running:
+			# Bei 00:00 steht der Countdown immer - sonst bliebe der Drehregler gesperrt
+			self.time_remaining = max(0, self.time_remaining - int_delta)
+			if self.time_remaining == 0:
+				self.is_running = False
+				print("[LOG] Spielzeit abgelaufen!")
 
 			self.penalty_team1_1 = max(0, self.penalty_team1_1 - int_delta)
 			self.penalty_team1_2 = max(0, self.penalty_team1_2 - int_delta)
@@ -778,7 +827,7 @@ class DisplayManager:
 		elif controller.is_running:
 			status_str = "LÄUFT"
 		else:
-			status_str = "STOP"
+			status_str = ""  # Phase 1, 3, 5: keine Spielzeit
 
 		with canvas(self.device) as draw:
 			draw.rectangle((0, 0, 320, 240), fill="black")
@@ -828,8 +877,9 @@ class DisplayManager:
 			if prompt:
 				draw.rectangle((8, 60, 312, 180), fill="black", outline="yellow", width=3)
 				draw.text((20, 72), prompt[0], fill="yellow", font=self.font_mid)
+				rows = (110, 135, 160) if len(prompt) <= 3 else (102, 134, 154)
 				for i, line in enumerate(prompt[1:]):
-					draw.text((20, 110 + i * 25), line, fill="white", font=self.font_small if i else self.font_mid)
+					draw.text((20, rows[i]), line, fill="white", font=self.font_small if i else self.font_mid)
 
 PENALTY_KEYS = ("pen1_1", "pen1_2", "pen2_1", "pen2_2")
 
@@ -920,7 +970,7 @@ def handle_hardware_inputs(panel: ButtonPanel, controller: ScoreboardController,
 
 def button_led_states(controller: ScoreboardController, ui: dict) -> dict:
 	"""LED-Verhalten der Taster:
-	  Spielzeit RUN/PAUSE : leuchtet, wenn die Zeit läuft; blinkt, wenn gestoppt / nicht gestartet
+	  Spielzeit START/TIMEOUT: leuchtet, wenn die Zeit läuft; blinkt bei Timeout / nicht gestartet
 	  Strafzeiten         : leuchten, solange die Strafzeit läuft (Seitentausch beachtet)
 	  Shot Clock RESET    : leuchtet kurz nach einem Reset
 	  Shot Clock RUN/PAUSE: blinkt, solange sie zählt; leuchtet bei PAUSE (auch wenn die Spielzeit steht)
@@ -938,6 +988,7 @@ def button_led_states(controller: ScoreboardController, ui: dict) -> dict:
 
 
 def main(sim_file=None):
+	sys.stdout.reconfigure(line_buffering=True)  # Meldungen sofort ins Protokoll, nicht erst beim Beenden
 	print("Starte Kanu-Polo Bedienpult (mit GPIO/MCP23017 Support)...")
 
 	panel = ButtonPanel()
@@ -949,8 +1000,7 @@ def main(sim_file=None):
 
 	# Spielzustand im RAM: nur im Normalbetrieb, damit eine Simulation kein echtes Spiel überschreibt
 	persist = sim_file is None
-	if persist:
-		controller.load_state()
+	resume = ResumePrompt(controller) if persist else None  # Start immer in Phase 1, ggf. mit Frage
 	last_saved_state = controller.state_dict()
 	selector = PhaseSelector(controller)
 	shutdown_requested = False
@@ -1002,7 +1052,12 @@ def main(sim_file=None):
 			# 3b. Drehgeber: Phase wechseln und Rückfragen (nicht in der Simulation, nicht bei laufender Uhr)
 			steps, pressed = encoder.take()
 			encoder_enabled = not controller.simulation_active and not controller.is_running
-			selector.update(steps, pressed, encoder_enabled)
+			if resume is not None and resume.active:
+				if resume.update(steps, pressed):
+					controller.save_state()
+					last_saved_state = controller.state_dict()
+			else:
+				selector.update(steps, pressed, encoder_enabled)
 			if selector.blocked and not controller.simulation_active:
 				now = time.monotonic()
 				if now - last_blocked_msg > 2.0:
@@ -1014,7 +1069,7 @@ def main(sim_file=None):
 			phase_leds.show(controller.phase)
 
 			# 4b. Spielzustand im RAM sichern (nur bei Änderung)
-			if persist:
+			if persist and not resume.active:
 				current_state = controller.state_dict()
 				if current_state != last_saved_state:
 					controller.save_state()
@@ -1026,7 +1081,7 @@ def main(sim_file=None):
 				print("[LOG] Drehregler-Taster gehalten – fahre den Pi herunter.")
 				shutdown_requested = True
 				break
-			prompt = selector.prompt_lines()
+			prompt = resume.prompt_lines() if resume is not None and resume.active else selector.prompt_lines()
 			if held >= SHUTDOWN_COUNTDOWN_AFTER_SEC:
 				rest = int(SHUTDOWN_HOLD_SEC - held) + 1
 				prompt = [f"Herunterfahren in {rest} s", "Taster halten", "(Loslassen = Abbruch)"]

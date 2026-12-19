@@ -13,6 +13,7 @@ Telegramm (ASCII, 37 Byte, ein UDP-Datagramm):
 	penalty1_1(1) | penalty1_2(1) | penalty2_1(1) | penalty2_2(1) | LED_bright(0-9) | phase(1-5) | pruefsumme(2 Hex) |
 	"FFFFFFFF"
 
+timeout: 1 = Countdown steht in einer Halbzeit (Pause/Stopp/Timeout ist dasselbe) -> Uhr am Panel rot
 phase: 1 Vorbereitung, 2 1. Halbzeit, 3 Halbzeitpause (Panel zeigt --:--), 4 2. Halbzeit, 5 Spielende
 halbzeit = Toranzeige getauscht (controller.sides_swapped: per Drehregler in der Pause oder automatisch).
 Pruefsumme = XOR ueber die 17 Nutzdaten-Bytes (aktiv ... phase)
