@@ -54,13 +54,13 @@ BUTTON_NAMES = {
 }
 PENALTY_SEC = 90                 # Dauer einer Strafzeit
 PENALTY_CLEAR_HOLD_SEC = 1.0     # Strafzeit-Taster bei laufender Strafzeit so lange halten -> Strafzeit gelöscht
-SHOT_CLOCK_SEC = 60              # Shot Clock nach RESET
 LED_BLINK_HALF_PERIOD_SEC = 0.5  # Taster-LEDs blinken mit 1 Hz
 SHOT_RESET_FLASH_SEC = 0.3       # RESET-LED leuchtet kurz zur Bestätigung
 
-# --- Herunterfahren: Drehregler-Taster lange halten ---
-SHUTDOWN_HOLD_SEC = 5.0          # so lange halten -> Pi fährt herunter
-SHUTDOWN_COUNTDOWN_AFTER_SEC = 1.0  # ab hier Countdown auf dem Display; kürzere Drücke zählen als normaler Druck
+# --- Drehregler-Taster halten: Menü (nur Phase 1) bzw. Herunterfahren (immer) ---
+MENU_HOLD_SEC = 0.5              # so lange halten -> Einstellungsmenü
+SHUTDOWN_COUNTDOWN_AFTER_SEC = 3.0  # ab hier Countdown auf dem Display; kürzere Drücke zählen als normaler Druck
+SHUTDOWN_HOLD_SEC = 8.0          # 3 s + 5 s Countdown -> Pi fährt herunter (wie in watchdog.py)
 # Erlaubt per sudo-Regel aus setup.sh (Schritt shutdown); Neustart des Pi nur per Stromreset
 SHUTDOWN_CMD = ["sudo", "-n", "/usr/sbin/shutdown", "-h", "now"]
 
@@ -69,6 +69,14 @@ PHASE_LED_EXPANDER_ADDR = 0x26  # Port B Bit 0..4 = Phase 1..5; fehlt der Expand
 
 # --- Spielzustand im RAM (/dev/shm = tmpfs): überlebt Neustart der Software, nicht des Pi ---
 STATE_FILE = "/dev/shm/kanupolo_state.json"
+
+# --- Einstellungsmenü (Phase 1): Schlüssel, Beschriftung, Auswahl, Standard, Einheit ---
+SETTINGS = (
+	("half_min", "Halbzeit", (2, 5, 7, 10), 10, "min"),
+	("shot_sec", "Shot Clock", (30, 40, 50, 60), 60, "s"),
+)
+SETTINGS_FILE = "/dev/shm/kanupolo_settings.json"  # im RAM: nach Strom aus gelten wieder die Standardwerte
+MENU_TIMEOUT_SEC = 30            # Menü schließt nach dieser Zeit ohne Eingabe
 
 # --- Spielphasen ---
 PHASE_PREP, PHASE_FIRST_HALF, PHASE_BREAK, PHASE_SECOND_HALF, PHASE_END = 1, 2, 3, 4, 5
@@ -314,6 +322,7 @@ class PhaseEncoder:
 		self._pending = 0      # noch nicht abgeholte Rastungen (+ rechts, - links)
 		self._presses = 0      # noch nicht abgeholte kurze Tastendrücke
 		self._press_start = None  # Zeitpunkt des Herunterdrückens (für langes Halten)
+		self._consumed = False    # dieser Druck hat schon etwas ausgelöst (Menü) und zählt nicht mehr
 		try:
 			self.device = RotaryEncoder(ENCODER_PIN_A, ENCODER_PIN_B, bounce_time=0.005)
 			self.device.when_rotated_clockwise = lambda: self._add(1)
@@ -335,15 +344,21 @@ class PhaseEncoder:
 	def _down(self):
 		with self._lock:
 			self._press_start = time.monotonic()
+			self._consumed = False
 
 	def _up(self):
 		"""Ein Druck zählt erst beim Loslassen - und nur, wenn er kurz war.
 		So bestätigt langes Halten (Herunterfahren) nicht nebenbei eine Rückfrage."""
 		with self._lock:
-			if self._press_start is not None and \
+			if self._press_start is not None and not self._consumed and \
 					time.monotonic() - self._press_start < SHUTDOWN_COUNTDOWN_AFTER_SEC:
 				self._presses += 1
 			self._press_start = None
+
+	def consume(self):
+		"""Den aktuellen Druck verbrauchen: Das Loslassen zählt dann nicht mehr als Tastendruck."""
+		with self._lock:
+			self._consumed = True
 
 	def held_seconds(self) -> float:
 		"""Wie lange der Taster gerade gehalten wird (0 = nicht gedrückt)."""
@@ -503,13 +518,74 @@ class ResumePrompt:
 		return ["Spiel übernehmen?", choice, self.info, "Drehen = wählen, Drücken = OK"]
 
 
+class SettingsMenu:
+	"""Einstellungsmenü in Phase 1. Drehen wählt die Zeile, Drücken öffnet den Wert; dann ändert
+	Drehen den Wert und Drücken übernimmt ihn. Letzte Zeile "Fertig" schließt das Menü."""
+
+	def __init__(self, controller):
+		self.c = controller
+		self.active = False
+		self.row = 0
+		self.choice = None        # Index des Werts, solange er geändert wird
+		self._last_input = 0.0
+
+	def open(self):
+		self.active, self.row, self.choice = True, 0, None
+		self._last_input = time.monotonic()
+		print("[LOG] Menü geöffnet.")
+
+	def close(self, reason: str):
+		self.active, self.choice = False, None
+		print(f"[LOG] Menü geschlossen ({reason}).")
+
+	def update(self, steps: int, pressed: bool):
+		now = time.monotonic()
+		if steps or pressed:
+			self._last_input = now
+		elif now - self._last_input > MENU_TIMEOUT_SEC:
+			self.close("keine Eingabe")
+			return
+		if steps:
+			if self.choice is None:
+				self.row = max(0, min(len(SETTINGS), self.row + steps))
+			else:
+				self.choice = max(0, min(len(SETTINGS[self.row][2]) - 1, self.choice + steps))
+		if not pressed:
+			return
+		if self.row == len(SETTINGS):
+			self.close("Fertig")
+			return
+		key, label, choices, _default, unit = SETTINGS[self.row]
+		if self.choice is None:
+			self.choice = choices.index(self.c.settings[key])
+		else:
+			self.c.change_setting(key, choices[self.choice])
+			self.choice = None
+			print(f"[LOG] Einstellung {label}: {self.c.settings[key]} {unit}.")
+
+	def view(self):
+		"""(Zeilen, gewählte Zeile, wird geändert?) für das Display, None = Menü zu."""
+		if not self.active:
+			return None
+		rows = []
+		for i, (key, label, choices, _default, unit) in enumerate(SETTINGS):
+			editing = i == self.row and self.choice is not None
+			value = f"{choices[self.choice] if editing else self.c.settings[key]} {unit}"
+			rows.append((label, f"< {value} >" if editing else value))
+		rows.append(("Fertig", ""))
+		return tuple(rows), self.row, self.choice is not None
+
+
 class ScoreboardController:
 	"""Zentrale Logik-Klasse zur Verwaltung des Spiel- und Zeitstatus[cite: 12]."""
 
-	def __init__(self, game_duration_minutes=7):
+	def __init__(self):
+		self.settings = {key: default for key, _l, _c, default, _u in SETTINGS}  # Werte aus dem Menü
 		self.score_team1 = 0
 		self.score_team2 = 0
-		self.game_duration_sec = game_duration_minutes * 60
+		# Werte des aktuellen Spiels (bei "Spiel übernehmen" die des alten Spiels)
+		self.game_duration_sec = self.settings["half_min"] * 60
+		self.shot_clock_max = self.settings["shot_sec"]
 		self.time_remaining = self.game_duration_sec
 		self.is_running = False   # Countdown läuft; steht er in einer Halbzeit, ist Timeout (is_timeout)
 		self.current_half = 1
@@ -525,8 +601,9 @@ class ScoreboardController:
 		self.penalty_team2_1 = 0
 		self.penalty_team2_2 = 0
 
-		# Shot Clock (vorerst nur Bedienpult/ILI, noch nicht im Telegramm)
-		self.shot_clock = SHOT_CLOCK_SEC
+		# Shot Clock (Display und Panel)
+		self.shot_clock = self.shot_clock_max
+		self.shot_off = False       # True = "--": RESET bei Restspielzeit <= shot_clock_max
 		self.shot_running = False
 
 		# Flag für Simulationsmodus
@@ -549,11 +626,36 @@ class ScoreboardController:
 		"""Alter Name der Spielphase (Kompatibilität)."""
 		return self.phase
 
+	# --- Einstellungen aus dem Menü (im RAM, überstehen einen Neustart der Software) ---
+	def load_settings(self, path: str = SETTINGS_FILE):
+		data = self.read_state(path)
+		for key, _label, choices, _default, _unit in SETTINGS:
+			if data and data.get(key) in choices:
+				self.settings[key] = data[key]
+		self.apply_settings()
+		self.reset_clocks()
+		print("[LOG] Einstellungen: " + ", ".join(f"{l} {self.settings[k]} {u}" for k, l, _c, _d, u in SETTINGS))
+
+	def change_setting(self, key: str, value: int, path: str = SETTINGS_FILE):
+		self.settings[key] = value
+		self._write_json(path, self.settings)
+		self.apply_settings()
+		self.reset_clocks()
+
+	def apply_settings(self):
+		self.game_duration_sec = self.settings["half_min"] * 60
+		self.shot_clock_max = self.settings["shot_sec"]
+
+	def reset_clocks(self):
+		self.time_remaining = self.game_duration_sec
+		self.shot_clock = self.shot_clock_max
+		self.shot_off = False
+
 	def reset_game(self):
 		"""Setzt Spielstand, Uhrzeit und Strafzeiten komplett zurück (= Phase 1)."""
 		self.score_team1 = 0
 		self.score_team2 = 0
-		self.time_remaining = self.game_duration_sec
+		self.reset_clocks()
 		self.is_running = False
 		self.current_half = 1
 		self.phase = PHASE_PREP
@@ -564,7 +666,6 @@ class ScoreboardController:
 		self.penalty_team1_2 = 0
 		self.penalty_team2_1 = 0
 		self.penalty_team2_2 = 0
-		self.shot_clock = SHOT_CLOCK_SEC
 		self.shot_running = False
 		print("[LOG] Spielstand und Uhrzeit zurückgesetzt.")
 
@@ -579,6 +680,7 @@ class ScoreboardController:
 		new_phase = max(PHASE_PREP, min(PHASE_END, int(new_phase)))
 		old_phase = self.phase
 		if new_phase == PHASE_PREP:
+			self.apply_settings()   # neues Spiel: Werte aus dem Menü
 			self.reset_game()
 		else:
 			if new_phase == old_phase:
@@ -587,14 +689,12 @@ class ScoreboardController:
 			self.is_running = False
 			self.shot_running = False
 			if new_phase in (PHASE_FIRST_HALF, PHASE_SECOND_HALF):
-				self.shot_clock = SHOT_CLOCK_SEC
+				self.reset_clocks()
 			if new_phase == PHASE_FIRST_HALF:
 				self.current_half = 1
-				self.time_remaining = self.game_duration_sec
 				self.sides_swapped = False      # 1. Halbzeit: Seiten normal
 			elif new_phase == PHASE_SECOND_HALF:
 				self.current_half = 2
-				self.time_remaining = self.game_duration_sec
 			elif new_phase == PHASE_END:
 				self.time_remaining = 0
 				self.game_finished = True
@@ -616,21 +716,25 @@ class ScoreboardController:
 		"phase", "score_team1", "score_team2", "time_remaining", "current_half",
 		"game_duration_sec", "sides_swapped", "game_started", "game_finished",
 		"penalty_team1_1", "penalty_team1_2", "penalty_team2_1", "penalty_team2_2",
-		"shot_clock", "shot_running",
+		"shot_clock", "shot_running", "shot_off", "shot_clock_max",
 	)
 
 	def state_dict(self) -> dict:
 		return {name: getattr(self, name) for name in self.PERSIST_FIELDS}
 
 	def save_state(self, path: str = STATE_FILE):
-		"""Schreibt den Zustand atomar (erst Temp-Datei, dann umbenennen)."""
+		self._write_json(path, self.state_dict())
+
+	@staticmethod
+	def _write_json(path: str, data: dict):
+		"""Schreibt atomar (erst Temp-Datei, dann umbenennen)."""
 		tmp = f"{path}.tmp"
 		try:
 			with open(tmp, "w", encoding="utf-8") as f:
-				json.dump(self.state_dict(), f)
+				json.dump(data, f)
 			os.replace(tmp, path)
 		except OSError as e:
-			print(f"Fehler beim Speichern des Spielzustands: {e}")
+			print(f"Fehler beim Speichern von {path}: {e}")
 
 	@staticmethod
 	def read_state(path: str = STATE_FILE):
@@ -644,7 +748,7 @@ class ScoreboardController:
 		except FileNotFoundError:
 			return None
 		except (OSError, ValueError) as e:
-			print(f"Gespeicherter Spielzustand nicht lesbar, starte neu: {e}")
+			print(f"{path} nicht lesbar, wird ignoriert: {e}")
 			return None
 
 	def apply_state(self, data: dict) -> bool:
@@ -716,13 +820,23 @@ class ScoreboardController:
 	@property
 	def shot_ticking(self) -> bool:
 		"""Shot Clock zählt gerade wirklich (RUN und Spielzeit läuft)."""
-		return self.shot_running and self.is_running and self.shot_clock > 0
+		return self.shot_running and self.is_running and self.shot_clock > 0 and not self.shot_off
 
 	def shot_clock_reset(self):
-		self.shot_clock = SHOT_CLOCK_SEC
-		print(f"[LOG] Shot Clock zurückgesetzt ({SHOT_CLOCK_SEC}s).")
+		"""Auf den eingestellten Wert setzen. Ist höchstens noch so viel Spielzeit übrig, geht die Shot Clock aus ("--")."""
+		if self.time_remaining <= self.shot_clock_max:
+			self.shot_off = True
+			self.shot_running = False
+			self.shot_clock = 0
+			print(f"[LOG] Shot Clock aus (--): nur noch {self.time_remaining}s Spielzeit.")
+			return
+		self.shot_clock = self.shot_clock_max
+		print(f"[LOG] Shot Clock zurückgesetzt ({self.shot_clock_max}s).")
 
 	def toggle_shot_clock(self):
+		if self.shot_off:
+			print("[LOG] Shot Clock ist aus (--) - ohne Funktion bis zur nächsten Halbzeit.")
+			return
 		if not self.shot_running and self.shot_clock == 0:
 			print("[LOG] Shot Clock steht auf 0 - erst RESET.")
 			return
@@ -800,17 +914,38 @@ class DisplayManager:
 			print(f"Fehler beim Ausschalten des Displays: {e}")
 
 	@staticmethod
-	def signature(controller: ScoreboardController, prompt=None):
+	def signature(controller: ScoreboardController, prompt=None, menu=None):
 		"""Alles, was auf dem Display zu sehen ist. Nur wenn sich das ändert, wird neu gezeichnet."""
 		c = controller
 		return (datetime.datetime.now().strftime("%H:%M"), c.time_remaining, c.phase, c.is_running, c.is_timeout,
 				c.current_half, c.sides_swapped, c.score_team1, c.score_team2,
 				c.penalty_team1_1, c.penalty_team1_2, c.penalty_team2_1, c.penalty_team2_2,
-				c.shot_clock, c.shot_ticking, tuple(prompt) if prompt else None)
+				c.shot_clock, c.shot_off, c.shot_ticking, tuple(prompt) if prompt else None, menu)
 
-	def render(self, controller: ScoreboardController, prompt=None):
+	def render_menu(self, menu):
+		"""Einstellungsmenü über das ganze Display (siehe SettingsMenu.view)."""
+		rows, selected, editing = menu
+		with canvas(self.device) as draw:
+			draw.rectangle((0, 0, 320, 240), fill="black")
+			draw.text((15, 8), "Einstellungen", fill="yellow", font=self.font_mid)
+			draw.line((10, 40, 310, 40), fill="gray")
+			for i, (label, value) in enumerate(rows):
+				y = 52 + i * 40
+				active = i == selected
+				if active:
+					draw.rectangle((8, y - 4, 312, y + 32), fill="black" if editing else "yellow", outline="yellow", width=2)
+				color = "white" if not active else ("yellow" if editing else "black")
+				draw.text((18, y), label, fill=color, font=self.font_mid)
+				draw.text((302 - draw.textlength(value, font=self.font_mid), y), value, fill=color, font=self.font_mid)
+			hint = "Drehen = ändern, Drücken = übernehmen" if editing else "Drehen = wählen, Drücken = OK"
+			draw.text((15, 218), hint, fill="white", font=self.font_small)
+
+	def render(self, controller: ScoreboardController, prompt=None, menu=None):
 		"""Zeichnet die Darstellung auf das Display. prompt: Textzeilen einer Rückfrage (Kasten in der Mitte)."""
 		if not self.device:
+			return
+		if menu:
+			self.render_menu(menu)
 			return
 
 		now_str = datetime.datetime.now().strftime("%H:%M")
@@ -864,12 +999,12 @@ class DisplayManager:
 			draw.text((15, 200), f"{pen[left_team][1]}s", fill="white", font=self.font_mid)
 			draw.text((220, 200), f"{pen[right_team][1]}s", fill="white", font=self.font_mid)
 
-			# Shot Clock unten in der Mitte (cyan = läuft, weiß = Pause, rot = abgelaufen)
+			# Shot Clock unten in der Mitte (cyan = läuft, weiß = Pause, rot = abgelaufen oder "--")
 			shot_color = "red" if controller.shot_clock == 0 else ("cyan" if controller.shot_ticking else "white")
 			label = "SHOT" if controller.shot_ticking else "SHOT II"
 			draw.text((160 - draw.textlength(label, font=self.font_small) / 2, 176), label,
 					  fill=shot_color, font=self.font_small)
-			shot_str = f"{controller.shot_clock:02d}"
+			shot_str = "--" if controller.shot_off else f"{controller.shot_clock:02d}"
 			draw.text((160 - draw.textlength(shot_str, font=self.font_mid) / 2, 192), shot_str,
 					  fill=shot_color, font=self.font_mid)
 
@@ -903,18 +1038,19 @@ class DisplayThread(threading.Thread):
 		self.display = display
 		self.controller = controller
 		self.prompt = None              # von der Hauptschleife gesetzt
+		self.menu = None                # ebenso: SettingsMenu.view()
 		self._stop_evt = threading.Event()
 		self._times = []
 
 	def run(self):
 		last = None
 		while not self._stop_evt.is_set():
-			prompt = self.prompt
+			prompt, menu = self.prompt, self.menu
 			try:
-				sig = DisplayManager.signature(self.controller, prompt)
+				sig = DisplayManager.signature(self.controller, prompt, menu)
 				if sig != last:
 					t0 = time.perf_counter()
-					self.display.render(self.controller, prompt)
+					self.display.render(self.controller, prompt, menu)
 					last = sig
 					if len(self._times) < 20:
 						self._times.append(time.perf_counter() - t0)
@@ -973,7 +1109,7 @@ def button_led_states(controller: ScoreboardController, ui: dict) -> dict:
 	  Spielzeit START/TIMEOUT: leuchtet, wenn die Zeit läuft; blinkt bei Timeout / nicht gestartet
 	  Strafzeiten         : leuchten, solange die Strafzeit läuft (Seitentausch beachtet)
 	  Shot Clock RESET    : leuchtet kurz nach einem Reset
-	  Shot Clock RUN/PAUSE: blinkt, solange sie zählt; leuchtet bei PAUSE (auch wenn die Spielzeit steht)
+	  Shot Clock RUN/PAUSE: blinkt, solange sie zählt; leuchtet bei PAUSE (auch wenn die Spielzeit steht); aus bei "--"
 	Außerhalb der Halbzeiten (Phase 1, 3, 5) sind Spielzeit- und Shot-Clock-LEDs aus."""
 	now = time.monotonic()
 	blink = int(now / LED_BLINK_HALF_PERIOD_SEC) % 2 == 0
@@ -983,7 +1119,7 @@ def button_led_states(controller: ScoreboardController, ui: dict) -> dict:
 		"clock_run":  in_game and (controller.is_running or blink),
 		**pen,
 		"shot_reset": now < ui.get("shot_reset_flash_until", 0.0),
-		"shot_run":   in_game and (blink if controller.shot_ticking else True),
+		"shot_run":   in_game and not controller.shot_off and (blink if controller.shot_ticking else True),
 	}
 
 
@@ -995,7 +1131,8 @@ def main(sim_file=None):
 	button_ui = {}   # z. B. Zeitpunkt für das kurze Aufleuchten der Shot-Clock-RESET-LED
 	phase_leds = PhaseLeds()
 	encoder = PhaseEncoder()
-	controller = ScoreboardController(game_duration_minutes=7)
+	controller = ScoreboardController()
+	controller.load_settings()
 	display = DisplayManager()
 
 	# Spielzustand im RAM: nur im Normalbetrieb, damit eine Simulation kein echtes Spiel überschreibt
@@ -1003,6 +1140,7 @@ def main(sim_file=None):
 	resume = ResumePrompt(controller) if persist else None  # Start immer in Phase 1, ggf. mit Frage
 	last_saved_state = controller.state_dict()
 	selector = PhaseSelector(controller)
+	menu = SettingsMenu(controller)
 	shutdown_requested = False
 
 	# Simulation (optional) vorbereiten - lädt Config/Events und überschreibt Spielzeit
@@ -1056,6 +1194,12 @@ def main(sim_file=None):
 				if resume.update(steps, pressed):
 					controller.save_state()
 					last_saved_state = controller.state_dict()
+			elif menu.active:
+				menu.update(steps, pressed)
+			elif controller.phase == PHASE_PREP and encoder_enabled \
+					and MENU_HOLD_SEC <= encoder.held_seconds() < SHUTDOWN_COUNTDOWN_AFTER_SEC:
+				encoder.consume()           # das Loslassen soll im Menü nichts auswählen
+				menu.open()
 			else:
 				selector.update(steps, pressed, encoder_enabled)
 			if selector.blocked and not controller.simulation_active:
@@ -1083,11 +1227,14 @@ def main(sim_file=None):
 				break
 			prompt = resume.prompt_lines() if resume is not None and resume.active else selector.prompt_lines()
 			if held >= SHUTDOWN_COUNTDOWN_AFTER_SEC:
+				if menu.active:
+					menu.close("Herunterfahren")
 				rest = int(SHUTDOWN_HOLD_SEC - held) + 1
 				prompt = [f"Herunterfahren in {rest} s", "Taster halten", "(Loslassen = Abbruch)"]
 
 			# 5b. Display
 			display_thread.prompt = prompt
+			display_thread.menu = menu.view()
 
 			time.sleep(0.02)
 

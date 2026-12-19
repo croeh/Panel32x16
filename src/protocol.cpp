@@ -25,15 +25,15 @@ uint8_t ProtocolParser::calcXorChecksum(const uint8_t* data, size_t start, size_
 }
 
 bool ProtocolParser::parse(const uint8_t* data, size_t len, ScoreboardState& out_state) {
-	constexpr size_t FRAME_LEN = EXPECTED_LENGTH; // 37
+	const bool has_shot = (len == EXPECTED_LENGTH);   // 40 Byte; 37 Byte = altes Format ohne Shot Clock
 	constexpr size_t PREAMBLE_LEN = 10;
 	constexpr size_t PAYLOAD_START = 10;
-	constexpr size_t PAYLOAD_END = 27; // exklusiv -> [10..26] = 17 Bytes
-	constexpr size_t CHECKSUM_POS = 27; // [27..28] = 2 Hex-Zeichen
-	constexpr size_t POSTFIX_POS = 29;  // [29..36] = "FFFFFFFF" (8 Bytes)
+	const size_t PAYLOAD_END = has_shot ? 30 : 27;   // exklusiv -> 20 (alt 17) Bytes
+	const size_t CHECKSUM_POS = PAYLOAD_END;         // 2 Hex-Zeichen
+	const size_t POSTFIX_POS = CHECKSUM_POS + 2;     // "FFFFFFFF" (8 Bytes)
 
-	// 1. Länge prüfen (37 Byte)
-	if (len != FRAME_LEN) {
+	// 1. Länge prüfen
+	if (len != EXPECTED_LENGTH && len != OLD_LENGTH) {
 		return false;
 	}
 
@@ -45,7 +45,7 @@ bool ProtocolParser::parse(const uint8_t* data, size_t len, ScoreboardState& out
 		return false;
 	}
 
-	// Aufbaulayout (37 Byte gesamt):
+	// Aufbaulayout (40 Byte gesamt):
 	// [0..9]    "ABABABABAB" (10)
 	// [10]      aktiv (1)
 	// [11..12]  mm (2)
@@ -60,10 +60,13 @@ bool ProtocolParser::parse(const uint8_t* data, size_t len, ScoreboardState& out
 	// [24]      penalty2_2 (1)
 	// [25]      LED_bright (1)
 	// [26]      phase (1): 1 Vorbereitung, 2 1.HZ, 3 Pause, 4 2.HZ, 5 Spielende
-	// [27..28]  pruefsumme (2 Hex)
-	// [29..36]  "FFFFFFFF" (8)
+	// [27..28]  shot clock (2): "00".."60" oder "--"
+	// [29]      shot zählt (1)
+	// [30..31]  pruefsumme (2 Hex)
+	// [32..39]  "FFFFFFFF" (8)
+	// Altes Format (37 Byte): ohne [27..29], Prüfsumme ab [27]
 
-	// 3. XOR-Prüfsumme über die Nutzdaten [10..26] berechnen und mit [27..28] vergleichen
+	// 3. XOR-Prüfsumme über die Nutzdaten berechnen und vergleichen
 	int hi = hexCharToInt(static_cast<char>(data[CHECKSUM_POS]));
 	int lo = hexCharToInt(static_cast<char>(data[CHECKSUM_POS + 1]));
 	if (hi < 0 || lo < 0) {
@@ -107,6 +110,14 @@ bool ProtocolParser::parse(const uint8_t* data, size_t len, ScoreboardState& out
 	// Spielphase 1..5 (Pflichtfeld)
 	if (data[26] < '1' || data[26] > '5') return false;
 	next.phase = static_cast<uint8_t>(data[26] - '0');
+
+	// Shot Clock (nur im 40-Byte-Format)
+	if (has_shot) {
+		next.has_shot = true;
+		next.shot_off = (data[27] == '-' && data[28] == '-');
+		if (!next.shot_off && !parseTwoDigits(&data[27], next.shot_clock)) return false;
+		next.shot_running = (data[29] == '1');
+	}
 
 	out_state = next;
 	return true;

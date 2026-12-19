@@ -19,8 +19,8 @@
 # - Manueller Start im Schlafzustand (z. B. per ssh: python3 Bedienpult1.py, um die Ausgaben zu sehen):
 #   Der Watchdog erkennt die Instanz, gibt Display/Backlight frei und schaltet die Status-LED aus -
 #   wie beim Start über RESET_PIN. Nach dem Beenden (Strg+C) kehrt er in den Schlafzustand zurück.
-# - Herunterfahren im Schlafzustand: Drehregler-Taster (GPIO13) 5 s halten -> shutdown -h now.
-#   Während des Haltens blinkt die Status-LED. Läuft Bedienpult1.py, übernimmt es selbst den Taster.
+# - Herunterfahren im Schlafzustand: Drehregler-Taster (GPIO13) 8 s halten -> shutdown -h now.
+#   Ab 3 s blinkt die Status-LED (5 s Countdown), Loslassen bricht ab. Läuft Bedienpult1.py, übernimmt es selbst den Taster.
 #   Einschalten danach nur per Stromreset.
 
 import os
@@ -45,9 +45,10 @@ BACKLIGHT_PIN = 18
 BACKLIGHT_ACTIVE_HIGH = True  # True = HIGH schaltet das Backlight ein
 GPIOCHIP = 0                  # Pi Zero W: alle GPIOs liegen auf /dev/gpiochip0
 
-# Drehregler-Taster: im Schlafzustand 5 s halten = Pi herunterfahren
+# Drehregler-Taster: im Schlafzustand 3 s + 5 s Countdown halten = Pi herunterfahren
 ENCODER_BUTTON_PIN = 13
-SHUTDOWN_HOLD_SEC = 5.0
+SHUTDOWN_COUNTDOWN_AFTER_SEC = 3.0  # ab hier blinkt die Status-LED
+SHUTDOWN_HOLD_SEC = 8.0             # wie in Bedienpult1.py
 SHUTDOWN_CMD = ["sudo", "-n", "/usr/sbin/shutdown", "-h", "now"]  # erlaubt per setup.sh (Schritt shutdown)
 
 # Status-LED: wird von setup.sh als Kernel-LED angelegt (dtoverlay gpio-led, label=bootled).
@@ -118,6 +119,7 @@ class ProcessSupervisor:
 		self.manual_running = False  # True = im Schlafzustand wurde Bedienpult1.py manuell gestartet
 		self.button_handle: int | None = None  # lgpio-Handle, solange der Watchdog den Drehregler-Taster hält
 		self.button_down_since: float | None = None
+		self.shutdown_blinking = False  # True = Countdown läuft, Status-LED blinkt
 		self.shutting_down = False
 
 	def hold_backlight_off(self):
@@ -179,6 +181,7 @@ class ProcessSupervisor:
 			lgpio.gpiochip_close(self.button_handle)
 			self.button_handle = None
 			self.button_down_since = None
+			self.shutdown_blinking = False
 
 	def enter_sleep_hw(self):
 		"""Schlafzustand: Backlight aus halten, Taster übernehmen, Status-LED an."""
@@ -202,17 +205,17 @@ class ProcessSupervisor:
 				return
 			now = time.monotonic()
 			if not pressed:
-				if self.button_down_since is not None:
+				if self.shutdown_blinking:
+					self.shutdown_blinking = False
 					print("Herunterfahren abgebrochen (Taster losgelassen).", flush=True)
 					set_status_led("on")
 				self.button_down_since = None
 				return
 			if self.button_down_since is None:
 				self.button_down_since = now
-				print(f"Drehregler-Taster gedrückt – {SHUTDOWN_HOLD_SEC:.0f} s halten zum Herunterfahren.", flush=True)
-				set_status_led("blink")
 			elif now - self.button_down_since >= SHUTDOWN_HOLD_SEC:
 				self.shutting_down = True
+				self.shutdown_blinking = False
 				print("Taster gehalten – fahre den Pi herunter.", flush=True)
 				force_backlight_off()
 				result = subprocess.run(SHUTDOWN_CMD, capture_output=True, text=True)
@@ -222,6 +225,11 @@ class ProcessSupervisor:
 					set_status_led("on")
 					print(f"Herunterfahren nicht erlaubt ({result.stderr.strip()}) – "
 						  "einmal 'sudo ~/setup.sh shutdown' ausführen.", flush=True)
+			elif not self.shutdown_blinking and now - self.button_down_since >= SHUTDOWN_COUNTDOWN_AFTER_SEC:
+				self.shutdown_blinking = True
+				rest = SHUTDOWN_HOLD_SEC - SHUTDOWN_COUNTDOWN_AFTER_SEC
+				print(f"Drehregler-Taster gehalten – Herunterfahren in {rest:.0f} s, Loslassen bricht ab.", flush=True)
+				set_status_led("blink")
 
 	def is_sim_active(self) -> bool:
 		# Bei pull_up=True ist is_pressed True, wenn der Pin auf LOW (GND) liegt

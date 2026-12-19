@@ -20,14 +20,19 @@ struct ScoreboardState {
 	uint8_t	 penalty2_2 = 0;      // Team2 Zusatzstrafe
 	uint8_t	 led_bright = 4;      // LED-Helligkeit 0..9 (9 = 100 %), Standard Stufe 4
 	uint8_t	 phase = 2;           // Spielphase: 1 Vorbereitung, 2 1.HZ, 3 Pause, 4 2.HZ, 5 Spielende
+	bool	 has_shot = false;      // Telegramm enthält die Shot Clock (40-Byte-Format)
+	bool	 shot_off = false;      // Shot Clock zeigt "--" (RESET bei Restspielzeit <= 60 s)
+	uint8_t	 shot_clock = 0;        // Shot Clock in Sekunden (0..60)
+	bool	 shot_running = false;  // Shot Clock zählt gerade
 	char	 extra_fields[16] = {0}; // Platz für weitere Bytes bei Protokollerweiterung
 };
 
 class ProtocolParser {
 public:
-	static constexpr size_t EXPECTED_LENGTH = 37;
+	static constexpr size_t EXPECTED_LENGTH = 40;
+	static constexpr size_t OLD_LENGTH      = 37; // bis v0.10, ohne Shot Clock - wird weiterhin verstanden
 
-	// Parst ein 37-Byte ASCII-Telegramm und prüft Header, Footer und XOR-Prüfsumme
+	// Parst ein ASCII-Telegramm (40 Byte, alt 37 Byte) und prüft Header, Footer und XOR-Prüfsumme
 	static bool parse(const uint8_t* data, size_t len, ScoreboardState& out_state);
 
 private:

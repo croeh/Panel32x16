@@ -343,7 +343,7 @@ EOF
 
 step_shutdown() {
 	# 1. sudo-Regel: PI_USER darf genau diesen einen Befehl ohne Passwort ausführen
-	#    (Drehregler-Taster 5 s halten -> Bedienpult1.py bzw. watchdog.py fahren herunter)
+	#    (Drehregler-Taster 8 s halten -> Bedienpult1.py bzw. watchdog.py fahren herunter)
 	local rule="/etc/sudoers.d/020-kanupolo-shutdown"
 	local rule_content="${PI_USER} ALL=(root) NOPASSWD: /usr/sbin/shutdown -h now"
 	if [[ -f "$rule" && "$(cat "$rule")" == "$rule_content" ]]; then

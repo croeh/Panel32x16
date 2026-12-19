@@ -41,7 +41,7 @@ private:
     uint8_t bright_level_ = Config::DEFAULT_BRIGHT_LEVEL; // zuletzt gesetzte Stufe 0..9
     uint8_t brightness_ = static_cast<uint8_t>(           // 0..255, wirkt in packGrb()
         Config::BRIGHTNESS * Config::BRIGHTNESS_PERCENT_LUT[Config::DEFAULT_BRIGHT_LEVEL] / 100U);
-    uint8_t framebuffer_[Config::NUM_LEDS];
+    uint32_t framebuffer_[Config::NUM_LEDS]; // GRB in den oberen 24 Bit (packGrb) - muss 32 Bit breit sein
 };
 
 extern LedMatrix* global_matrix_ptr;

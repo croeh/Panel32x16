@@ -136,12 +136,14 @@ int main() {
                     SiebenSeg_displayDigit(sec_ones);
                 }
 
-                if (LOG_VERBOSE()) printf("OK: Phase %u | %02u:%02u (7Seg Einer=%u, Hell=%u) | Tore %u:%u | HZ=%d | TO=%d\n",
+                if (LOG_VERBOSE()) printf("OK: Phase %u | %02u:%02u (7Seg Einer=%u, Hell=%u) | Tore %u:%u | HZ=%d | TO=%d | Shot %d%s\n",
                        current_state.phase,
                        current_state.minutes, current_state.seconds, sec_ones, current_state.led_bright,
                        current_state.score_left, current_state.score_right,
                        current_state.second_half ? 2 : 1,
-                       current_state.timeout ? 1 : 0);
+                       current_state.timeout ? 1 : 0,
+                       (current_state.has_shot && !current_state.shot_off) ? current_state.shot_clock : -1, // -1 = "--"
+                       current_state.shot_running ? " zaehlt" : "");
             } else {
                 printf("Ungueltiges Telegramm verworfen (Len=%zu)\n", len);
             }

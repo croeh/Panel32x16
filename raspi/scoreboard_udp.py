@@ -7,16 +7,19 @@ Der Sender haengt nur lesend am Bedienpult-Code: Er holt sich den Spielstand ueb
 snapshot_from_controller(). Am bestehenden Code muss nichts geaendert werden - es kommen nur
 ein Import und eine Startzeile dazu.
 
-Telegramm (ASCII, 37 Byte, ein UDP-Datagramm):
+Telegramm (ASCII, 40 Byte, ein UDP-Datagramm):
   	"ABABABABAB" |
 	aktiv(1) | mm(2) | ss(2) | timeout(1) | halbzeit(1: 0=Seiten normal, 1=Seiten getauscht) | tore1(2) | tore2(2) |
-	penalty1_1(1) | penalty1_2(1) | penalty2_1(1) | penalty2_2(1) | LED_bright(0-9) | phase(1-5) | pruefsumme(2 Hex) |
+	penalty1_1(1) | penalty1_2(1) | penalty2_1(1) | penalty2_2(1) | LED_bright(0-9) | phase(1-5) |
+	shot(2: 00-60 oder "--") | shot_zaehlt(1) | pruefsumme(2 Hex) |
 	"FFFFFFFF"
 
 timeout: 1 = Countdown steht in einer Halbzeit (Pause/Stopp/Timeout ist dasselbe) -> Uhr am Panel rot
 phase: 1 Vorbereitung, 2 1. Halbzeit, 3 Halbzeitpause (Panel zeigt --:--), 4 2. Halbzeit, 5 Spielende
 halbzeit = Toranzeige getauscht (controller.sides_swapped: per Drehregler in der Pause oder automatisch).
-Pruefsumme = XOR ueber die 17 Nutzdaten-Bytes (aktiv ... phase)
+Pruefsumme = XOR ueber die 20 Nutzdaten-Bytes (aktiv ... shot_zaehlt)
+shot: "--" = Shot Clock aus (RESET bei Restspielzeit <= eingestellter Shot Clock). Der Pico versteht auch das alte Format
+(37 Byte ohne shot); aeltere Firmware (bis v0.10) verwirft das neue - zuerst den Pico flashen.
 Takt: 50 ms Start-Pause, senden, 50 ms Pause.
 
 Einbinden in Bedienpult software über::
@@ -66,6 +69,8 @@ class Snapshot:
 	penalty2_2: int = 0    # Team 2 Zusatzstrafe
 	led_bright: int = DEFAULT_LED_BRIGHT    # LED-Helligkeit 0..9
 	phase: int = 2         # Spielphase 1..5
+	shot_clock: int | None = None   # Shot Clock in Sekunden, None = "--"
+	shot_running: bool = False      # Shot Clock zaehlt gerade
 
 
 def _clamp(value, low, high):
@@ -99,6 +104,7 @@ def checksum(payload: str) -> int:
 
 def build_frame(s: Snapshot) -> bytes:
 	bright = _clamp(s.led_bright, 0, 9)
+	shot = "--" if s.shot_clock is None else f"{_clamp(s.shot_clock, 0, 60):02d}"
 	payload = (
 		f"{int(bool(s.active))}"
 		f"{_clamp(s.minutes, 0, 99):02d}{_clamp(s.seconds, 0, 59):02d}"
@@ -107,6 +113,7 @@ def build_frame(s: Snapshot) -> bytes:
 		f"{_clamp(s.goals1, 0, 19):02d}{_clamp(s.goals2, 0, 19):02d}"
 		f"{int(bool(s.penalty1_1))}{int(bool(s.penalty1_2))}{int(bool(s.penalty2_1))}{int(bool(s.penalty2_2))}{bright}"
 		f"{_clamp(s.phase, 1, 5)}"
+		f"{shot}{int(bool(s.shot_running))}"
 	)
 	return f"{PREAMBLE}{payload}{checksum(payload):02X}{POSTFIX}".encode("ascii")
 
@@ -256,6 +263,8 @@ def snapshot_from_controller(controller) -> Snapshot:
 		penalty2_2=0,
 		led_bright=get_led_bright(),
 		phase=phase,
+		shot_clock=None if getattr(controller, "shot_off", True) else controller.shot_clock,
+		shot_running=bool(getattr(controller, "shot_ticking", False)),
 	)
 
 
