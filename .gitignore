@@ -19,6 +19,9 @@ __pycache__/
 venv/
 .pytest_cache/
 
+# Teamnamen gehören zum jeweiligen Pi
+TeamNamen.ini*
+
 # Build-Ordner: nur .uf2-Dateien versionieren
 build/*
 !build/*.uf2

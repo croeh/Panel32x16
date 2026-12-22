@@ -297,7 +297,7 @@ Trotzdem überschreiben?"; then
 	# Dateien, die dabei überschrieben würden, werden vorher gesichert.
 	local backup_dir="${PI_HOME}/backup/${RUN_STAMP}"
 	as_user rsync -a --backup --backup-dir="$backup_dir" "${keep[@]}" \
-		--exclude='__pycache__/' --exclude='.DS_Store' --exclude='._*' \
+		--exclude='TeamNamen.ini*' --exclude='__pycache__/' --exclude='.DS_Store' --exclude='._*' \
 		"${REPO_DIR}/raspi/" "${DEPLOY_DIR}/"
 	[[ -d "$backup_dir" ]] && log "Überschriebene Dateien gesichert in ${backup_dir}"
 	ok "Skripte nach ${DEPLOY_DIR} kopiert."
