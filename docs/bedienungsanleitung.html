@@ -200,7 +200,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
       <div class="mid"><div class="gs" id="iSL">00</div><div class="ct" id="iT">--:--</div><div class="gs" id="iSR">00</div></div>
       <div class="pen">
        <div id="iPL">0s<br>0s</div>
-       <div class="shot" id="iSh">SHOT II<b>60</b></div>
+       <div class="shot" id="iSh">Shot Clock<b>60</b></div>
        <div id="iPR">0s<br>0s</div>
       </div>
       <div class="ask" id="ask"><div class="q" id="askQ"></div><div class="a">Drehregler drücken</div><div class="h" id="askH"></div></div>
@@ -233,7 +233,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
     <span class="st"><i id="stLed"></i>Status-LED</span>
     <button class="turn" id="power" style="font-size:13px;padding:0 10px">Strom aus/ein</button>
    </div>
-   <div class="log" id="log" aria-live="polite">Pult bereit. Phase 1 – Vorbereitung. Drehregler drücken für die 1. Halbzeit.</div>
+   <div class="log" id="log" aria-live="polite">Pult bereit. Phase 1 – Vorbereitung. Nach 5 s erscheint „Spiel Einstellung“.</div>
    <div class="note">Modell zum Üben: Tore haben am Pult zurzeit keinen Taster – hier zum Ausprobieren: <button class="turn" id="g1" style="font-size:13px;min-height:36px;padding:0 10px">Tor links</button> <button class="turn" id="g2" style="font-size:13px;min-height:36px;padding:0 10px">Tor rechts</button></div>
   </div>
  </div>
@@ -251,11 +251,11 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
   <ol class="steps">
    <li><svg class="ico" viewBox="0 0 60 46"><rect x="4" y="10" width="40" height="26" rx="4" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="52" cy="23" r="5" fill="var(--acc)"><animate attributeName="opacity" values="1;0;1" dur="1s" repeatCount="indefinite"/></circle></svg><b>Strom einschalten</b>Die Status-LED blinkt, solange der Pi startet (etwa eine Minute).</li>
    <li><svg class="ico" viewBox="0 0 60 46"><rect x="8" y="16" width="44" height="14" rx="7" fill="none" stroke="currentColor" stroke-width="3"/><circle r="5" cy="23" fill="var(--acc)"><animate attributeName="cx" values="16;44;44" dur="2.5s" repeatCount="indefinite"/></circle></svg><b>RESET-Schalter auf Betrieb</b>Status-LED geht aus, Display und Anzeigetafel gehen an. Die Tafel zeigt überall „-“.</li>
-   <li><svg class="ico" viewBox="0 0 60 46"><g class="rot"><circle cx="30" cy="30" r="13" fill="none" stroke="currentColor" stroke-width="3" transform="translate(0,-7)"/><rect x="28.5" y="11" width="3" height="8" fill="var(--acc)"/></g></svg><b>Drehregler drücken</b>Das Display zeigt Teams, Halbzeit und Shot Clock zur Kontrolle. Mit OK bestätigen: Phase 2 – 1. Halbzeit. Die Uhr steht auf voller Halbzeitlänge, die Spielzeit-LED blinkt.</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><g class="rot"><circle cx="30" cy="30" r="13" fill="none" stroke="currentColor" stroke-width="3" transform="translate(0,-7)"/><rect x="28.5" y="11" width="3" height="8" fill="var(--acc)"/></g></svg><b>Spiel Einstellung prüfen</b>Nach 5 s ohne Eingabe (oder sofort nach einem Druck) zeigt das Display Teams, Halbzeit und Shot Clock. Nach rechts auf „Übernehmen“ drehen und drücken: Phase 2 – 1. Halbzeit. Die Uhr steht auf voller Halbzeitlänge, die Spielzeit-LED blinkt.</li>
    <li><svg class="ico" viewBox="0 0 60 46"><circle cx="30" cy="23" r="15" fill="var(--acc)"/><path d="M26 16v14l11-7z" fill="#fff"/></svg><b>Spielzeit START/TIMEOUT drücken</b>Die Uhr läuft, die LED leuchtet dauerhaft. Nochmal drücken: Timeout – die Uhr steht und wird an der Tafel rot.</li>
    <li><svg class="ico" viewBox="0 0 60 46"><circle cx="18" cy="23" r="9" fill="var(--acc)"><animate attributeName="opacity" values="1;1;.2" dur="3s" repeatCount="indefinite"/></circle><text x="32" y="29" font-size="16" font-weight="700" fill="currentColor">90s</text></svg><b>Strafzeit: Taster der Seite drücken</b>Startet 90 s, die LED leuchtet bis zum Ablauf. 1 s halten löscht eine laufende Strafzeit.</li>
-   <li><svg class="ico" viewBox="0 0 60 46"><text x="6" y="30" font-size="18" font-weight="800" fill="currentColor">3:1</text><path d="M36 16h16M52 16l-5-4M52 16l-5 4M52 30H36M36 30l5-4M36 30l5 4" stroke="var(--acc)" stroke-width="2.5" fill="none"/></svg><b>Halbzeitpause</b>Uhr steht: Drehregler drücken, „Halbzeitpause“ ist schon gewählt, nochmal drücken. In der Pause Drehregler drücken: Zuerst steht „Spielrichtung wechseln“, darunter „Halbzeit 2 starten“.</li>
-   <li><svg class="ico" viewBox="0 0 60 46"><g class="rot"><circle cx="30" cy="30" r="13" fill="none" stroke="currentColor" stroke-width="3" transform="translate(0,-7)"/><rect x="28.5" y="11" width="3" height="8" fill="var(--acc)"/></g></svg><b>2. Halbzeit und Spielende</b>„Halbzeit 2 starten“ wählen: Phase 4, die Uhr steht auf voller Halbzeitlänge. Nach dem Spiel zweimal drücken: Spielende mit Endstand.</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><text x="6" y="30" font-size="18" font-weight="800" fill="currentColor">3:1</text><path d="M36 16h16M52 16l-5-4M52 16l-5 4M52 30H36M36 30l5-4M36 30l5 4" stroke="var(--acc)" stroke-width="2.5" fill="none"/></svg><b>Halbzeitpause</b>Uhr steht: Drehregler drücken, ganz nach unten auf „Springe: Halbzeitpause“ drehen, drücken. In der Pause steht unter „Abbrechen“ „Spielrichtung wechseln“; danach ist „Springe: 2. Halbzeit“ markiert.</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><g class="rot"><circle cx="30" cy="30" r="13" fill="none" stroke="currentColor" stroke-width="3" transform="translate(0,-7)"/><rect x="28.5" y="11" width="3" height="8" fill="var(--acc)"/></g></svg><b>2. Halbzeit und Spielende</b>„Springe: 2. Halbzeit“ wählen: Phase 4, die Uhr steht auf voller Halbzeitlänge. Bis die Uhr gestartet wird, läuft im Display statt „Strafzeiten“ die Laufschrift „2. Halbzeit: Spiel über das Bedienpult starten“. Nach dem Spiel „Springe: Spielende“: Endstand.</li>
    <li><svg class="ico" viewBox="0 0 60 46"><circle cx="30" cy="23" r="15" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="30" cy="23" r="15" fill="none" stroke="var(--acc)" stroke-width="3" stroke-dasharray="95" stroke-dashoffset="95" transform="rotate(-90 30 23)"><animate attributeName="stroke-dashoffset" values="95;0" dur="5s" repeatCount="indefinite"/></circle></svg><b>Nächstes Spiel oder Feierabend</b>Zurück auf Phase 1 setzt das Spiel zurück. Zum Ausschalten den Drehregler 5 s halten.</li>
   </ol>
  </div>
@@ -279,7 +279,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
 <section class="band" id="phasen" style="background:var(--water2);color:#fff">
  <div class="wrap">
   <h2>Fünf Spielphasen, ein Drehregler</h2>
-  <p style="color:#dcecf8">Zweimal drücken bringt die nächste Phase; in der Pause steht zuerst „Spielrichtung wechseln“. Taster für Uhr, Strafzeiten und Shot Clock wirken nur in den Halbzeiten. Solange die Uhr läuft, ist der Drehregler gesperrt.</p>
+  <p style="color:#dcecf8">Drücken öffnet das Auswahlfenster: oben „Abbrechen“, unten „Springe: …“ zur nächsten Phase. Taster für Uhr, Strafzeiten und Shot Clock wirken nur in den Halbzeiten. Solange die Uhr läuft, ist der Drehregler gesperrt.</p>
   <div class="phases" id="phz"></div>
   <div class="bar" aria-hidden="true"><i id="phBar"></i></div>
  </div>
@@ -314,11 +314,11 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
   </div>
   <div class="grid2" style="margin-top:22px">
    <div><h3>Frage „Spiel zurücksetzen?“</h3><p>Kommt beim Zurückgehen auf Phase 1, wenn es etwas zu verlieren gibt: Tore, eine gelaufene Uhr oder eine Strafzeit. „Nein“ ist vorgewählt, 10 s warten bricht ebenfalls ab. Nach Spielende (Phase 5 erreicht) wird nicht gefragt.</p></div>
-   <div><h3>Menü „Einstellungen“</h3><p>In Phase 1 den Drehregler 0,5 s halten. <b>Halbzeit</b>: 2, 5, 7 oder 10 min. <b>Shot Clock</b>: 30, 40, 50 oder 60 s. Drehen wählt die Zeile, drücken öffnet den Wert, drehen ändert ihn, drücken übernimmt. <b>Team links und Team rechts</b>: siehe Teamnamen. „Fertig“ oder 30 s ohne Eingabe schließt das Menü. Halbzeit und Shot Clock merkt sich das Pult in <code>Einstellungen.ini</code> auf der SD-Karte: Sie gelten auch nach Strom aus für die nächsten Spiele. Die Teamnamen nicht – jedes neue Spiel beginnt mit „Team 1“ und „Team 2“.</p></div>
-   <div><h3>Zeiten korrigieren</h3><p>Bei Timeout in einer Halbzeit: Drehregler drücken, „Zeiten korrigieren“ wählen. Die Liste enthält Spielzeit-Minuten, Spielzeit-Sekunden, Shot Clock und die vier Strafzeiten (linkes Team zuerst). Zeile wählen, drücken, drehen ändert den Wert, drücken beendet die Änderung. Strafzeiten gehen von „--“ (keine) bis 120 s: Langsam drehen ändert in 1-s-Schritten, schnell drehen nach 5 Rastungen in 3-s-Schritten. So lässt sich eine vergessene Strafe nachtragen oder eine falsche löschen. Erst <b>Übernehmen</b> schreibt die Werte auf Tafel und Display; „Abbrechen“, 30 s ohne Eingabe oder Start der Uhr verwerfen alles. Danach meldet das Display 2 s lang „Steuerung über das Bedienpanel startet“. Bleiben höchstens so viele Sekunden Spielzeit wie die Shot Clock, zeigt sie „--“. Wird die Spielzeit darüber hinaus erhöht, zählt die Shot Clock wieder – das meldet das Display mit „Hinweis: Spielzeit wurde geändert. Dadurch wird die Shotclock wieder aktiviert“ und wartet auf OK.</p></div>
+   <div><h3>Menü „Einstellungen“</h3><p>Über „Ändern“ in „Spiel Einstellung“ oder in Phase 1 den Drehregler 0,5 s halten. Aufbau wie die Übersicht: <b>Team links</b>, <b>Team rechts</b> (siehe Teamnamen), <b>Halbzeit</b> (2, 5, 7 oder 10 min), <b>Shot Clock</b> (30, 40, 50 oder 60 s), darunter die Knöpfe <b>Abbrechen</b> und <b>Übernehmen</b>. „Team links“ ist beim Öffnen markiert. Drücken öffnet den Wert, drehen ändert ihn, drücken setzt ihn – die Markierung geht dann zur nächsten Zeile. Unten angekommen ist „Übernehmen“ markiert, wenn sich etwas geändert hat, sonst „Abbrechen“. Erst <b>Übernehmen</b> setzt die Werte; danach ist in der Übersicht gleich „Übernehmen“ (Start der 1. Halbzeit) markiert. <b>Abbrechen</b>, Esc oder 30 s ohne Eingabe verwerfen alle Änderungen – neu eingetippte Teamnamen bleiben aber in der Liste. Halbzeit und Shot Clock merkt sich das Pult in <code>Einstellungen.ini</code> auf der SD-Karte: Sie gelten auch nach Strom aus für die nächsten Spiele. Die Teamnamen nicht – jedes neue Spiel beginnt mit „Team 1“ und „Team 2“.</p></div>
+   <div><h3>Zeiten korrigieren</h3><p>Bei Timeout in einer Halbzeit: Drehregler drücken, eine Rastung weiter auf „Zeiten korrigieren“, drücken. Die Liste enthält Spielzeit-Minuten, Spielzeit-Sekunden, Shot Clock und die vier Strafzeiten (linkes Team zuerst). Zeile wählen, drücken, drehen ändert den Wert, drücken beendet die Änderung. Strafzeiten gehen von „--“ (keine) bis 120 s: Langsam drehen ändert in 1-s-Schritten, schnell drehen nach 5 Rastungen in 3-s-Schritten. So lässt sich eine vergessene Strafe nachtragen oder eine falsche löschen. Erst <b>Übernehmen</b> schreibt die Werte auf Tafel und Display; „Abbrechen“, 30 s ohne Eingabe oder Start der Uhr verwerfen alles. Danach meldet das Display 2 s lang „Steuerung über das Bedienpanel startet“. Bleiben höchstens so viele Sekunden Spielzeit wie die Shot Clock, zeigt sie „--“. Wird die Spielzeit darüber hinaus erhöht, zählt die Shot Clock wieder – das meldet das Display mit „Hinweis: Spielzeit wurde geändert. Dadurch wird die Shotclock wieder aktiviert“ und wartet auf OK.</p></div>
    <div><h3>Teamnamen</h3><p>1 bis 4 Buchstaben, am Ende höchstens eine Ziffer, z. B. KSVH1. Im Menü „Team links“ oder „Team rechts“ öffnen: bekannten Namen auswählen (alphabetisch sortiert) oder „Neu eingeben“. Drücken auf einen Namen zeigt <b>Übernehmen, Umbenennen, Löschen, Zurück</b>. <b>Mit USB-Tastatur</b> auf der Team-Zeile einfach lostippen (Ziffer auch über den Ziffernblock), Enter speichert, Esc bricht ab. <b>Ohne Tastatur</b>: drehen wählt das Zeichen, drücken übernimmt es, „OK“ speichert. Neue Namen landen in <code>TeamNamen.ini</code> auf der SD-Karte und bleiben dort auswählbar. Ein Name, den das andere Team schon hat, ist in der Liste durchgestrichen und lässt sich nicht übernehmen, aber umbenennen. Tastatur: F2 benennt um, Entf löscht. Trägt ein Team diesen Namen gerade, ändert er sich dort mit. Die Namen stehen nur auf dem Display am Pult, nicht auf der Tafel. (In der Demo oben sind Teamnamen nicht einstellbar.)</p></div>
-   <div><h3>Kontrolle vor der 1. Halbzeit</h3><p>In Phase 1 zeigt das Display nach einer Rastung oder einem kurzen Druck Teams, Halbzeit und Shot Clock. Drehen wählt <b>OK</b> oder <b>Ändern</b>, drücken bestätigt. OK startet Phase 2, Ändern öffnet das Menü; nach „Fertig“ erscheint die Kontrolle wieder. Zu Beginn jeder Halbzeit steht 2 s lang „Steuerung über das Bedienpanel startet“ mit abnehmendem Balken. Die Taster wirken sofort, beim Start der Uhr verschwindet der Hinweis.</p></div>
-   <div><h3>Phase wechseln</h3><p>Das Auswahlfenster hat die nächste Phase schon gewählt. Darunter stehen „Zurück“ zur vorigen Phase und „Abbrechen“. In der Pause steht zuerst „Spielrichtung wechseln“ (nochmal wählen wechselt zurück). In den Halbzeiten steht an zweiter Stelle „Zeiten korrigieren“, siehe unten. Danach bleibt das Fenster offen und „Halbzeit 2 starten“ ist markiert. Wer in eine Halbzeit zurückkehrt, bekommt ihre alte Restzeit und Shot Clock wieder. Nach 10 s ohne Eingabe schließt sich das Fenster.</p></div>
+   <div><h3>Spiel Einstellung</h3><p>In Phase 1 zeigt das Display zuerst die Spielinfos. Nach 5 s ohne Eingabe – oder sofort nach einer Rastung oder einem kurzen Druck – erscheint „Spiel Einstellung“ mit Teams, Halbzeit und Shot Clock. Werte sind grün; ein Team ohne eigenen Namen („Team 1“ / „Team 2“) ist rot. Links steht <b>Ändern</b> (vorgewählt), rechts <b>Übernehmen</b>. Übernehmen startet Phase 2, Ändern öffnet das Menü; nach „Übernehmen“ oder „Abbrechen“ erscheint die Übersicht wieder. Zu Beginn jeder Halbzeit steht 2 s lang „Steuerung über das Bedienpanel startet“ mit abnehmendem Balken. Die Taster wirken sofort, beim Start der Uhr verschwindet der Hinweis.</p></div>
+   <div><h3>Phase wechseln</h3><p>Das Auswahlfenster trägt den Namen der aktuellen Phase. Oben steht „Abbrechen“ und ist vorgewählt – ein versehentlicher Doppeldruck ändert nichts. Darunter folgen in den Halbzeiten „Zeiten korrigieren“ (siehe unten), in der Pause „Spielrichtung wechseln“ (nochmal wählen wechselt zurück; danach bleibt das Fenster offen und „Springe: 2. Halbzeit“ ist markiert), dann „Zurück: …“ zur vorigen Phase und ganz unten „Springe: …“ zur nächsten. In der 1. Halbzeit heißt der Rückweg „Zurück: Einstellungen“, beim Spielende der Vorwärtsweg „Springe: Neues Spiel“. Wer in eine Halbzeit zurückkehrt, bekommt ihre alte Restzeit und Shot Clock wieder. Nach 10 s ohne Eingabe schließt sich das Fenster.</p></div>
   </div>
  </div>
 </section>
@@ -337,7 +337,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
     <tr><td><b>Tafel: Tore</b></td><td>-</td><td>Phase 1: noch kein Spiel.</td></tr>
     <tr><td><b>7-Segment</b></td><td>-</td><td>Phase 1 und 3, sonst die Einerstelle der Sekunden. Grün, bei Timeout (Uhr steht) rot – wie die Zeit auf der Tafel. Der Farbwechsel läuft als kurze Animation (0,5 s): Rot steigt Zeile für Zeile von unten nach oben, Grün kommt von oben zurück. Einstellbar über USB mit <code>7Sanimation 1 500 1</code> (Programm, Dauer in ms, 1 = an / 0 = sofort), gilt bis zum Neustart; Startwerte in <code>src/config.hpp</code>.</td></tr>
     <tr><td><b>Tafel ganz dunkel</b></td><td>–</td><td>Panel-LEDs-Schalter aus, Pult schläft, ist heruntergefahren oder seit 5 s keine Daten.</td></tr>
-    <tr><td><b>Display: Shot Clock</b></td><td>cyan · weiß · rot</td><td>zählt · Pause („SHOT II“) · abgelaufen oder „--“.</td></tr>
+    <tr><td><b>Display: Shot Clock</b></td><td>cyan · weiß · rot</td><td>zählt · Pause · abgelaufen oder „--“. Beschriftung immer „Shot Clock“.</td></tr>
     <tr><td><b>Tafel: Shot Clock</b></td><td>unten in der Mitte</td><td>Nur in den Halbzeiten. Grün: zählt. Rot: steht, abgelaufen oder „--“.</td></tr>
     <tr><td><b>Phasen-LEDs</b></td><td>eine leuchtet</td><td>Aktuelle Phase 1–5 (falls die Zusatzplatine eingebaut ist).</td></tr>
    </tbody>
@@ -433,15 +433,22 @@ showPh(1);
 const PEN = 90; let HALF = 600, SHOT = 60;   // HALF und SHOT: Einstellungen im Menü
 const S = {pos:0, phase:1, run:false, time:HALF, half:1, s1:0, s2:0, pen:{1:[0,0],2:[0,0]}, shot:SHOT, shotOff:false, shotRun:false,
   swapped:false, started:false, finished:false, ask:null, askUntil:0, sleep:false, off:false, boot:0, panelOn:true,
-  flash:0, hold:null, saved:null, yes:true, menu:null, used:false, sum:false, chg:false, back:false, dlg:null, clk:{}, lock:0, hintP:1, hint:0};
+  flash:0, hold:null, saved:null, yes:true, menu:null, used:false, sum:false, chg:false, back:false, dlg:null, clk:{}, lock:0, hintP:1, hint:0, idle:0};
 const SET = [['Halbzeit',[2,5,7,10],'min',()=>HALF/60,v=>{HALF=v*60;}],['Shot Clock',[30,40,50,60],'s',()=>SHOT,v=>{SHOT=v;}]];
-function menuTurn(d){ const m=S.menu; m.t=Date.now(); if(m.e===null) m.r=Math.max(0,Math.min(2,m.r+d)); else m.e=Math.max(0,Math.min(3,m.e+d)); }
+/* Menü: Zeilen 0..1 = Einstellungen (Entwurf m.d), 2 = Abbrechen, 3 = Übernehmen */
+const openMenu = () => { S.menu={r:0,e:null,t:Date.now(),d:SET.map(x=>x[3]())}; };
+const dirty = () => S.menu.d.some((v,i)=>v!==SET[i][3]());
+const toButtons = r => r<2 ? r : (dirty()?3:2);
+function menuTurn(d){ const m=S.menu; m.t=Date.now();
+  if(m.e!==null){ m.e=Math.max(0,Math.min(3,m.e+d)); return; }
+  const r=Math.max(0,Math.min(3,m.r+d)); m.r = m.r<2 && r>=2 ? toButtons(r) : r; }
 function menuPress(){ const m=S.menu; m.t=Date.now();
-  if(m.r===2){ S.menu=null; if(S.back){ S.sum=true; S.chg=false; } say('Menü geschlossen.'); return; }
-  const [n,vals,u,get,set]=SET[m.r];
-  if(m.e===null){ m.e=vals.indexOf(get()); say(`${n}: drehen ändert, drücken übernimmt.`); }
-  else { set(vals[m.e]); m.e=null; S.time=HALF; S.shot=SHOT; say(`${n}: ${get()} ${u} übernommen.`); } }
-const menuText = () => SET.map(([n,vals,u,get],i)=>`${S.menu.r===i?'▸':'\u2003'} ${n}: ${S.menu.r===i&&S.menu.e!==null?`< ${vals[S.menu.e]} ${u} >`:`${get()} ${u}`}`).concat(`${S.menu.r===2?'▸':'\u2003'} Fertig`).join('\n');
+  if(m.r===2){ S.menu=null; showSum(true); say('Abgebrochen – nichts geändert.'); return; }
+  if(m.r===3){ m.d.forEach((v,i)=>SET[i][4](v)); S.time=HALF; S.shot=SHOT; S.menu=null; showSum(false); say('Einstellungen übernommen.'); return; }
+  const [n,vals,u]=SET[m.r];
+  if(m.e===null){ m.e=vals.indexOf(m.d[m.r]); say(`${n}: drehen ändert, drücken übernimmt.`); }
+  else { m.d[m.r]=vals[m.e]; m.e=null; m.r=toButtons(m.r+1); say(`${n} geändert – erst „Übernehmen“ setzt es.`); } }
+const menuText = () => SET.map(([n,vals,u],i)=>`${S.menu.r===i?'▸':'\u2003'} ${n}: ${S.menu.r===i&&S.menu.e!==null?`< ${vals[S.menu.e]} ${u} >`:`${S.menu.d[i]} ${u}`}`).concat(S.menu.r===2?'[ Abbrechen ]   Übernehmen':S.menu.r===3?'  Abbrechen   [ Übernehmen ]':'  Abbrechen     Übernehmen').join('\n');
 let touched = false;
 const say = t => { $('log').textContent = t; };
 const inGame = () => S.phase===2 || S.phase===4;
@@ -449,7 +456,7 @@ const lost = () => !S.finished && (S.s1||S.s2||S.started||S.pen[1].some(x=>x)||S
 const team = side => S.swapped ? 3-side : side;
 const fmt = t => String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
 
-function resetGame(){ Object.assign(S,{phase:1,pos:0,run:false,time:HALF,half:1,s1:0,s2:0,pen:{1:[0,0],2:[0,0]},shot:SHOT,shotOff:false,shotRun:false,swapped:false,started:false,finished:false,ask:null,clk:{}}); }
+function resetGame(){ Object.assign(S,{idle:Date.now(),phase:1,pos:0,run:false,time:HALF,half:1,s1:0,s2:0,pen:{1:[0,0],2:[0,0]},shot:SHOT,shotOff:false,shotRun:false,swapped:false,started:false,finished:false,ask:null,clk:{}}); }
 function setPhase(p){
   if(p===1){ resetGame(); say('Phase 1 – Vorbereitung: Spiel zurückgesetzt.'); return; }
   if(inGame()) S.clk={...S.clk,[S.phase]:{time:S.time,shot:S.shot,shotOff:S.shotOff}};
@@ -462,7 +469,8 @@ function setPhase(p){
 }
 function turn(d){
   if(!alive()) return;
-  if(S.sum){ S.chg=d>0; say(S.chg?'Auswahl: Ändern. Drücken öffnet das Menü.':'Auswahl: OK. Drücken startet Phase 2.'); rot += d*30; $('knob').style.transform = `rotate(${rot}deg)`; return; }
+  S.idle=Date.now();
+  if(S.sum){ S.chg=d<0; say(S.chg?'Auswahl: Ändern. Drücken öffnet das Menü.':'Auswahl: Übernehmen. Drücken startet Phase 2.'); rot += d*30; $('knob').style.transform = `rotate(${rot}deg)`; return; }
   if(S.menu){ rot += d*30; $('knob').style.transform = `rotate(${rot}deg)`; menuTurn(d); return; }
   if(S.ask==='resume'){ S.yes = d<0; rot += d*30; $('knob').style.transform = `rotate(${rot}deg)`; say(S.yes?'Auswahl: JA. Drücken bestätigt.':'Auswahl: NEIN. Drücken bestätigt.'); return; }
   rot += d*30; $('knob').style.transform = `rotate(${rot}deg)`;
@@ -473,18 +481,21 @@ function turn(d){
 const dlg = (q,o) => { S.dlg={q,o,i:0,t:Date.now()}; };
 function openDlg(pressed){
   if(S.run){ if(pressed) S.lock=Date.now()+2000; say('Phasenwechsel gesperrt: Uhr läuft. Erst Timeout drücken.'); return; }
-  if(S.phase===1){ S.sum=true; S.chg=false; say('Zusammenfassung: drehen wählt OK oder Ändern, drücken bestätigt.'); return; }
-  const N=['','Vorbereitung','1. Halbzeit','Halbzeitpause','2. Halbzeit','Spielende'], p=S.phase;
-  const o=[p===5?['Neues Spiel',toPrep]:[N[p+1],()=>setPhase(p+1)]];
-  if(p===3){ o[0][0]='Halbzeit 2 starten'; o.unshift(['Spielrichtung wechseln',()=>{ S.swapped=!S.swapped; openDlg(); S.dlg.i=1; say(S.swapped?'Spielrichtung gewechselt.':'Spielrichtung wieder normal.'); }]); }
-  o.push([`Zurück: ${N[p-1]}`,p===2?toPrep:()=>setPhase(p-1)],['Abbrechen',()=>say('Abgebrochen.')]);
-  dlg(['','','1. Halbzeit beenden?','Halbzeitpause','2. Halbzeit beenden?','Spielende'][p],o);
+  if(S.phase===1){ showSum(); return; }
+  const N=['','Einstellungen','1. Halbzeit','Halbzeitpause','2. Halbzeit','Spielende'], p=S.phase;
+  const o=[['Abbrechen',()=>say('Abgebrochen.')]];
+  if(p===3) o.push(['Spielrichtung wechseln',()=>{ S.swapped=!S.swapped; openDlg(); S.dlg.i=S.dlg.o.length-1; say(S.swapped?'Spielrichtung gewechselt.':'Spielrichtung wieder normal.'); }]);
+  if(inGame()) o.push(['Zeiten korrigieren',()=>say('Zeiten korrigieren: in der Demo nicht nachgebildet.')]);
+  o.push([`Zurück: ${N[p-1]}`,p===2?toPrep:()=>setPhase(p-1)], p===5?['Springe: Neues Spiel',toPrep]:[`Springe: ${N[p+1]}`,()=>setPhase(p+1)]);
+  dlg(['','','1. Halbzeit','Halbzeitpause','2. Halbzeit','Spielende'][p],o);
   say('Auswahlfenster: drehen wählt, drücken bestätigt.');
 }
+function showSum(chg=true){ S.sum=true; S.chg=chg; say('Spiel Einstellung: drehen wählt Ändern oder Übernehmen, drücken bestätigt.'); }
 function toPrep(){ if(lost()) dlg('Spiel zurücksetzen?',[['Nein, abbrechen',()=>say('Abgebrochen.')],['Ja, alles löschen',()=>setPhase(1)]]); else setPhase(1); }
 function press(){
   if(!alive()) return;
-  if(S.sum && S.chg){ S.sum=false; S.back=true; S.menu={r:0,e:null,t:Date.now()}; say('Menü geöffnet: Drehen wählt, Drücken öffnet.'); return; }
+  S.idle=Date.now();
+  if(S.sum && S.chg){ S.sum=false; openMenu(); say('Menü geöffnet: Drehen wählt, Drücken öffnet.'); return; }
   if(S.sum){ S.sum=false; setPhase(2); return; }
   if(S.menu){ menuPress(); return; }
   if(S.ask==='resume'){ S.ask=null; if(S.yes) Object.assign(S,S.saved); S.saved=null; say(S.yes?'Letztes Spiel übernommen, Uhr steht.':'Neues Spiel – Phase 1.'); return; }
@@ -563,14 +574,14 @@ function render(){
     $('iT').textContent = noT?'--:--':fmt(S.time);
     $('iPL').innerHTML = `${S.pen[L][0]}s<br>${S.pen[L][1]}s`; $('iPR').innerHTML = `${S.pen[R][0]}s<br>${S.pen[R][1]}s`;
     const tick = S.shotRun && S.run && S.shot>0;
-    $('iSh').innerHTML = `${tick?'SHOT':'SHOT II'}<b>${S.shotOff?'--':String(S.shot).padStart(2,'0')}</b>`;
+    $('iSh').innerHTML = `Shot Clock<b>${S.shotOff?'--':String(S.shot).padStart(2,'0')}</b>`;
     $('iSh').style.color = S.shot===0?'#ff3b2f':tick?'#4fe0ff':'#fff';
     if(S.phase!==S.hintP){ S.hintP=S.phase; S.hint=inGame()?now+2000:0; }
     if(S.run) S.hint=0;
     let ask=null;
     const h = S.hold!==null ? now-S.hold : 0;
     if(S.menu) ask=['Einstellungen',menuText(),S.menu.e===null?'Drehen = wählen, Drücken = OK':'Drehen = ändern, Drücken = übernehmen'];
-    else if(S.sum && h<3000) ask=['Alles richtig?',`Team links: Team 1\nTeam rechts: Team 2\nHalbzeit ${HALF/60} min\nShot Clock ${SHOT} s`,S.chg?'  OK     [ Ändern ]':'[ OK ]     Ändern'];
+    else if(S.sum && h<3000) ask=['Spiel Einstellung',`Team links: Team 1\nTeam rechts: Team 2\nHalbzeit ${HALF/60} min\nShot Clock ${SHOT} s`,S.chg?'[ Ändern ]     Übernehmen':'  Ändern     [ Übernehmen ]'];
     else if(h>=3000) ask=[`Herunterfahren in ${Math.floor((8000-h)/1000)+1} s`,'Taster halten','(Loslassen = Abbruch)'];
     else if(S.ask==='resume') ask=['Spiel übernehmen?',S.yes?'[ JA ]  nein':'ja  [ NEIN ]','Drehen = wählen, Drücken = OK'];
     else if(now<S.hint && !S.run && !S.dlg) ask=['Steuerung über das','Bedienpanel startet','▮'.repeat(Math.min(8,Math.ceil((S.hint-now)/250)))];
@@ -594,9 +605,11 @@ function render(){
 let acc = 0, last = Date.now();
 function loop(){
   const now = Date.now(), dt = (now-last)*($('swFast').checked?10:1); last = now;
-  if(S.boot && now>S.boot){ S.boot=0; say(S.sleep?'Pi bereit – Schlafzustand (RESET steht auf Schlaf).':'Pi bereit – Software läuft. Phase 1.'); }
-  if(S.hold!==null && now-S.hold>=500 && now-S.hold<3000 && alive() && S.phase===1 && !S.ask && !S.menu && !S.used){ S.used=true; S.back=S.sum; S.sum=false; S.menu={r:0,e:null,t:now}; say('Menü geöffnet: Drehen wählt, Drücken öffnet.'); }
+  if(S.boot && now>S.boot){ S.boot=0; S.idle=now; say(S.sleep?'Pi bereit – Schlafzustand (RESET steht auf Schlaf).':'Pi bereit – Software läuft. Phase 1.'); }
+  if(S.hold!==null && now-S.hold>=500 && now-S.hold<3000 && alive() && S.phase===1 && !S.ask && !S.menu && !S.used){ S.used=true; S.sum=false; openMenu(); say('Menü geöffnet: Drehen wählt, Drücken öffnet.'); }
   if(S.hold!==null && now-S.hold>=3000){ S.menu=null; S.dlg=null; S.sum=false; }
+  if(S.menu || S.ask || S.hold!==null || S.phase!==1 || !alive()) S.idle=now;
+  else if(!S.sum && now-S.idle>=5000) showSum();
   if(S.menu && now-S.menu.t>30000){ S.menu=null; say('Menü geschlossen (30 s ohne Eingabe).'); }
   if(S.hold!==null && now-S.hold>=8000) shutdown();
   if(S.dlg && (S.run || now-S.dlg.t>10000)) S.dlg=null;
@@ -617,7 +630,7 @@ render();
 /* ---------- Hilfe ---------- */
 const FAQ = [
  ['Anzeigetafel','Die Anzeigetafel ist komplett dunkel','<ol><li>Schalter <b>Panel-LEDs</b> am Pult prüfen – steht er auf aus, wird die Tafel dunkel geschaltet.</li><li>Leuchtet die Status-LED? Dann schläft das Pult (RESET auf Schlaf) – RESET auf Betrieb.</li><li>Kommen 5 s lang keine Daten vom Pult (Pult aus, Netzwerkkabel ab), schaltet die Tafel selbst ab. Kabel und Strom prüfen; sobald wieder Daten kommen, zeigt sie sofort wieder an.</li></ol>','schwarz aus netzwerk kabel'],
- ['Anzeigetafel','Die Tafel zeigt „--:--“ und „-“ statt Zeit und Toren','<p>Das ist richtig in <b>Phase 1</b> (Vorbereitung) und bei der Zeit auch in <b>Phase 3</b> (Pause). Für die 1. Halbzeit den Drehregler drücken und mit OK bestätigen.</p>','strich minus'],
+ ['Anzeigetafel','Die Tafel zeigt „--:--“ und „-“ statt Zeit und Toren','<p>Das ist richtig in <b>Phase 1</b> (Vorbereitung) und bei der Zeit auch in <b>Phase 3</b> (Pause). Für die 1. Halbzeit in „Spiel Einstellung“ auf „Übernehmen“ drehen und drücken.</p>','strich minus'],
  ['Anzeigetafel','Die Tafel ist zu hell oder zu dunkel','<p>Helligkeit in Stufen 0–9, Standard 4. Einstellen über das Terminal mit <code>LED_bright 4</code> (siehe Technik). Die Stufe gilt für Matrix und 7-Segment-Anzeige.</p>','helligkeit dimmen'],
  ['Display','Das Display am Pult bleibt dunkel','<ol><li>Status-LED leuchtet: Pult schläft – RESET auf Betrieb.</li><li>Status-LED blinkt: Pi startet noch, etwa eine Minute warten.</li><li>Status-LED aus und Display dunkel: Pult ist heruntergefahren – Strom aus und ein.</li></ol>','bildschirm schwarz ili'],
  ['Display','Nur das Hintergrundlicht ist an, aber kein Inhalt','<p>Die Software hat das Display nicht übernommen. RESET einmal auf Schlaf und zurück auf Betrieb. Hilft das nicht, Pult per Strom aus/ein neu starten und die Meldungen ansehen (Technik).</p>','weiß leer backlight'],
