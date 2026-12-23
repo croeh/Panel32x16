@@ -11,7 +11,13 @@ uint8_t SiebenSeg_getBrightLevel();
 void SiebenSeg_displayDigit(uint8_t digit);
 void SiebenSeg_displaySegmentsByName(const char* segments);
 void SiebenSeg_clearDisplay();
-void SiebenSeg_setTimeout(bool timeout); // false = grün, true = rot (Timeout); wirkt beim nächsten Zeichnen
+void SiebenSeg_setTimeout(bool timeout); // false = grün, true = rot (Timeout); mit Animation siehe unten
+void SiebenSeg_update();                 // in jedem Schleifendurchlauf aufrufen: treibt die Animation an
+// Animation beim Farbwechsel; Startwerte in config.hpp, Änderungen gelten bis zum Neustart.
+// Liefert false bei ungültigen Werten (dann bleibt alles, wie es war).
+bool SiebenSeg_setAnimation(uint8_t program, uint16_t ms, bool active);
+void SiebenSeg_printAnimation();
+bool SiebenSeg_command(char* line);      // "7Sanimation ..." ausführen; false = kein 7Sanimation-Befehl
 void SiebenSeg_runStartupTest();
 void SiebenSeg_fromScoreboard(const uint8_t* data_ptr, size_t len);
 

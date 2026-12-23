@@ -16,6 +16,31 @@ namespace Config {
 	constexpr uint8_t  SIEBEN_SEG_LEDS_PER_SEGMENT = 8;
 	constexpr uint16_t SIEBEN_SEG_NUM_LEDS        = SIEBEN_SEG_NUM_SEGMENTS * SIEBEN_SEG_LEDS_PER_SEGMENT; // 56 LEDs
 
+	// Verdrahtung der 7-Segment-Anzeige: eine Kette, Segment für Segment a, b, c, d, e, f, g (je 8 LEDs).
+	// Die Kette läuft im Uhrzeigersinn um die Ziffer, g liegt in der Mitte:
+	//
+	//          a  ->                 a: oben,          links  -> rechts
+	//      f ^      | b              b: rechts oben,   oben   -> unten
+	//        |  g   v                c: rechts unten,  oben   -> unten
+	//      e ^      | c              d: unten,         rechts -> links
+	//        |      v                e: links unten,   unten  -> oben
+	//          <-  d                 f: links oben,    unten  -> oben
+	//                                g: Mitte (waagerecht, Richtung spielt für Zeilen keine Rolle)
+	//
+	// Zeilen von oben: a = 0, f/b = 1..8, g = 9, e/c = 10..17, d = 18  -> 19 Zeilen.
+	// Je Segment: Zeile der ersten LED in der Kette und Schritt je LED (0 = waagerecht, +1 = abwärts, -1 = aufwärts).
+	constexpr uint8_t SIEBEN_SEG_ROWS = 2 * SIEBEN_SEG_LEDS_PER_SEGMENT + 3;
+	constexpr uint8_t SIEBEN_SEG_FIRST_ROW[SIEBEN_SEG_NUM_SEGMENTS] = {0, 1, 10, 18, 17, 8, 9};
+	constexpr int8_t  SIEBEN_SEG_ROW_STEP[SIEBEN_SEG_NUM_SEGMENTS]  = {0, 1, 1, 0, -1, -1, 0};
+
+	// Animation beim Farbwechsel (Timeout): Startwerte, über USB änderbar bis zum Neustart ("7Sanimation 1 500 1").
+	// Programm 1: zu Rot springen die Zeilen von unten nach oben um, zurück zu Grün von oben nach unten.
+	constexpr bool     SIEBEN_SEG_ANIM_ACTIVE  = true;   // false = Farbe springt sofort um
+	constexpr uint8_t  SIEBEN_SEG_ANIM_PROGRAM = 1;
+	constexpr uint16_t SIEBEN_SEG_ANIM_MS      = 500;    // Dauer eines vollständigen Wechsels
+	constexpr uint16_t SIEBEN_SEG_ANIM_MS_MIN  = 100;
+	constexpr uint16_t SIEBEN_SEG_ANIM_MS_MAX  = 5000;   // langsam: gut zum Prüfen der Verdrahtung
+
 	// --- Allgemeine Anzeige- & Startparameter ---
 	constexpr uint8_t  BRIGHTNESS                = 80;   // Matrix-Helligkeit bei Stufe 9 (0..255), schonend für Netzteil & Augen
 	// Helligkeitsstufe 0..9 (UDP LED_bright) -> Prozent; gilt für Matrix und 7-Segment

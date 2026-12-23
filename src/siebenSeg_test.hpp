@@ -16,8 +16,10 @@
 
 #ifdef SIEBENSEG_TEST
 
-// Liest Zeichen von der USB-Schnittstelle (nicht blockierend), führt Befehle aus und
-// zeichnet die 7-Segment-Anzeige im Testmodus neu. In jedem Schleifendurchlauf aufrufen.
+// Führt eine Befehlszeile aus ("seg ...", "log ..."); die Zeile liest console.cpp.
+void SiebenSegTest_execute(char* line);
+
+// Zeichnet die 7-Segment-Anzeige im Testmodus neu. In jedem Schleifendurchlauf aufrufen.
 void SiebenSegTest_poll();
 
 // true = Testmodus aktiv; dann zeichnet nur noch der Test die 7-Segment-Anzeige

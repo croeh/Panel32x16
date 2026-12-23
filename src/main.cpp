@@ -7,6 +7,7 @@
 #include "w5500_udp.hpp"
 #include "protocol.hpp"
 #include "siebenSeg.hpp"
+#include "console.hpp"
 #include "siebenSeg_test.hpp"   // SIEBENSEG_TEST (LOG_VERBOSE ist ohne Test immer true)
 
 // Schreibt einen einzelnen GRB-Farbwert an die Onboard-WS2812 über PIO
@@ -39,6 +40,7 @@ int main() {
     SiebenSeg_init(pio1_block, SEG_SM, Config::SIEBEN_SEG_DATA_PIN, pio1_offset);
     SiebenSeg_setBrightLevel(Config::DEFAULT_BRIGHT_LEVEL);
     SiebenSeg_runStartupTest();
+    SiebenSeg_printAnimation();
     printf("Startup Test abgeschlossen\n");
 
     bool led_state = true;
@@ -77,9 +79,11 @@ int main() {
             if (LOG_VERBOSE()) printf("Heartbeat - LED: %s\n", led_state ? "AN" : "AUS");
         }
 
+        Console_poll();         // Befehle über USB (7Sanimation, im Testbuild auch seg/log)
 #ifdef SIEBENSEG_TEST
-        SiebenSegTest_poll();   // SIEBENSEG_TEST: Befehle über USB, Testmuster zeichnen
+        SiebenSegTest_poll();   // SIEBENSEG_TEST: Testmuster zeichnen
 #endif
+        SiebenSeg_update();     // Farbwechsel-Animation (Timeout) weiterschalten
 
         // --- Keine gültigen Daten mehr (Pi aus/heruntergefahren, Netz weg): Anzeige aus ---
         if (outputs_on && now_ms - last_frame_ms >= Config::UDP_TIMEOUT_MS) {

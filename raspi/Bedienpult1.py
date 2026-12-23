@@ -12,6 +12,7 @@ ILI9341 Display
 import math
 import time
 import datetime
+import configparser
 import json
 import os
 import signal
@@ -56,6 +57,10 @@ BUTTON_NAMES = {
 	"shot_run":   "Shot Clock RUN/PAUSE",
 }
 PENALTY_SEC = 90                 # Dauer einer Strafzeit
+PENALTY_MAX_SEC = 120            # höchster Wert beim Korrigieren einer Strafzeit
+FAST_TURN_GAP_SEC = 0.12         # Rastungen dichter als das gelten als schnelles Drehen ...
+FAST_TURN_AFTER = 5              # ... nach so vielen schnellen Rastungen ...
+FAST_TURN_STEP = 3               # ... ändert jede Rastung eine Strafzeit um so viele Sekunden
 PENALTY_CLEAR_HOLD_SEC = 1.0     # Strafzeit-Taster bei laufender Strafzeit so lange halten -> Strafzeit gelöscht
 LED_BLINK_HALF_PERIOD_SEC = 0.5  # Taster-LEDs blinken mit 1 Hz
 SHOT_RESET_FLASH_SEC = 0.3       # RESET-LED leuchtet kurz zur Bestätigung
@@ -78,7 +83,10 @@ SETTINGS = (
 	("half_min", "Halbzeit", (2, 5, 7, 10), 10, "min"),
 	("shot_sec", "Shot Clock", (30, 40, 50, 60), 60, "s"),
 )
-SETTINGS_FILE = "/dev/shm/kanupolo_settings.json"  # im RAM: nach Strom aus gelten wieder die Standardwerte
+# Zuletzt gewählte Werte auf der SD-Karte: sie gelten auch nach Strom aus für die nächsten Spiele.
+# Teamnamen gehören nicht dazu - jedes neue Spiel beginnt mit "Team 1" / "Team 2".
+SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Einstellungen.ini")
+SETTINGS_SECTION = "Einstellungen"
 MENU_TIMEOUT_SEC = 30            # Menü schließt nach dieser Zeit ohne Eingabe
 EDIT_TIMEOUT_SEC = 120           # ebenso, während ein Name eingegeben wird
 
@@ -385,6 +393,134 @@ class PhaseEncoder:
 		self.device = self.button = None
 
 
+class TimeCorrection:
+	"""Menü "Zeiten korrigieren" (Timeout in einer Halbzeit): Spielzeit (Minuten und Sekunden getrennt),
+	Shot Clock und die vier Strafzeiten. Geändert wird eine Kopie, erst "Übernehmen" schreibt sie zurück;
+	"Abbrechen", 30 s ohne Eingabe oder Start der Uhr verwerfen sie."""
+
+	ROWS = 5                          # sichtbare Zeilen, die Liste rollt mit
+	APPLY, CANCEL = "Übernehmen", "Abbrechen"
+
+	def __init__(self, controller):
+		c = self.c = controller
+		self.minutes, self.seconds = divmod(c.time_remaining, 60)
+		self.shot = c.shot_clock if not c.shot_off else c.shot_clock_max
+		left, right = (2, 1) if c.sides_swapped else (1, 2)     # wie auf dem Display: linkes Team zuerst
+		self.penalties = {(t, s): c.penalty_remaining(t, s) for t in (left, right) for s in (1, 2)}
+		self.items = ["min", "sec", "shot", *self.penalties, self.APPLY, self.CANCEL]
+		self.row = 0
+		self.editing = False
+		self.reenabled_shot = False       # nach "Übernehmen": Shot Clock war "--" und läuft wieder
+		self._last_input = time.monotonic()
+		self._last_step = 0.0
+		self._fast_run = 0
+
+	def total(self) -> int:
+		return self.minutes * 60 + self.seconds
+
+	def shot_off(self) -> bool:
+		"""Wie shot_clock_reset: höchstens so viel Spielzeit übrig wie die Shot Clock -> "--"."""
+		return self.total() <= self.c.shot_clock_max
+
+	def _step_size(self, item) -> int:
+		"""Strafzeiten: beim schnellen Drehen nach FAST_TURN_AFTER Rastungen in FAST_TURN_STEP-Sekunden-Schritten."""
+		now = time.monotonic()
+		self._fast_run = self._fast_run + 1 if now - self._last_step < FAST_TURN_GAP_SEC else 1
+		self._last_step = now
+		if isinstance(item, tuple) and self._fast_run > FAST_TURN_AFTER:
+			return FAST_TURN_STEP
+		return 1
+
+	def _change(self, item, direction: int):
+		step = self._step_size(item) * direction
+		limit = self.c.game_duration_sec
+		if item == "min":
+			self.minutes = max(0, min(limit // 60, self.minutes + step))
+			self.seconds = min(self.seconds, limit - self.minutes * 60)
+		elif item == "sec":
+			self.seconds = max(0, min(59, limit - self.minutes * 60, self.seconds + step))
+		elif item == "shot":
+			self.shot = max(0, min(self.c.shot_clock_max, self.shot + step))
+		else:
+			self.penalties[item] = max(0, min(PENALTY_MAX_SEC, self.penalties[item] + step))
+
+	def update(self, steps: int, pressed: bool) -> str:
+		"""Liefert "" (offen), APPLY oder CANCEL."""
+		now = time.monotonic()
+		if steps or pressed:
+			self._last_input = now
+		elif now - self._last_input > MENU_TIMEOUT_SEC:
+			print("[LOG] Zeiten korrigieren: 30 s ohne Eingabe - nichts geändert.")
+			return self.CANCEL
+		item = self.items[self.row]
+		if self.editing:
+			for _ in range(abs(steps)):
+				self._change(item, 1 if steps > 0 else -1)
+			if pressed:
+				self.editing = False
+			return ""
+		if steps:
+			self.row = max(0, min(len(self.items) - 1, self.row + steps))
+		if not pressed:
+			return ""
+		if item == self.APPLY:
+			self.apply()
+			return self.APPLY
+		if item == self.CANCEL:
+			print("[LOG] Zeiten korrigieren abgebrochen - nichts geändert.")
+			return self.CANCEL
+		if item == "shot" and self.shot_off():
+			return ""                     # "--": nichts einzustellen
+		self.editing = True
+		self._fast_run = 0
+		return ""
+
+	def apply(self):
+		c = self.c
+		old = (c.time_remaining, c.shot_clock, c.shot_off)
+		c.time_remaining = self.total()
+		if self.shot_off():
+			c.shot_off, c.shot_running, c.shot_clock = True, False, 0
+		else:
+			self.reenabled_shot = c.shot_off
+			c.shot_off, c.shot_clock = False, self.shot
+			if c.shot_clock == 0:
+				c.shot_running = False
+		for (t, s), v in self.penalties.items():
+			setattr(c, f"penalty_team{t}_{s}", v)
+		pens = ", ".join(f"{c.team_name(t)}/{s} {v}s" for (t, s), v in self.penalties.items())
+		print(f"[LOG] Zeiten korrigiert: Spielzeit {old[0]}s -> {c.time_remaining}s, Shot Clock "
+			  f"{'--' if old[2] else old[1]} -> {'--' if c.shot_off else c.shot_clock}, Strafzeiten {pens}.")
+
+	def _row(self, item):
+		"""(Text, Wert). Beim Ändern rahmt render_menu die Zeile ein; Pfeile hätten neben den
+		langen Beschriftungen keinen Platz."""
+		if item == "min":
+			label, value = "Spielzeit Minuten", f"{self.minutes:02d}"
+		elif item == "sec":
+			label, value = "Spielzeit Sekunden", f"{self.seconds:02d}"
+		elif item == "shot":
+			label, value = "Shot Clock", "--" if self.shot_off() else f"{self.shot} s"
+		elif isinstance(item, tuple):
+			t, s = item
+			v = self.penalties[item]
+			label, value = f"{self.c.team_name(t)} Strafe {s}", f"{v} s" if v else "--"
+		else:
+			return (item, "")
+		return (label, value)
+
+	def view(self):
+		first = max(0, min(self.row - self.ROWS // 2, len(self.items) - self.ROWS))
+		rows = tuple(self._row(i) for i in self.items[first:first + self.ROWS])
+		if self.editing:
+			hint = "Drehen = ändern, Drücken = fertig"
+		elif self.items[self.row] == "shot" and self.shot_off():
+			hint = f"Shot Clock aus: höchstens {self.c.shot_clock_max} s Spielzeit"
+		else:
+			hint = f"Drehen = wählen, Drücken = OK   ({self.row + 1}/{len(self.items)})"
+		return ("list", "Zeiten korrigieren", rows, self.row - first, self.editing, hint)
+
+
 class PhaseSelector:
 	"""Wechselt die Spielphase über ein Auswahlfenster. Eine Rastung oder ein kurzer Druck öffnet es,
 	die nächste Phase ist schon gewählt: Drehen wählt, Drücken bestätigt. Versehentliches Drehen ändert nichts.
@@ -393,7 +529,7 @@ class PhaseSelector:
 
 	TITLES = {PHASE_FIRST_HALF: "1. Halbzeit beenden?", PHASE_BREAK: "Halbzeitpause",
 			  PHASE_SECOND_HALF: "2. Halbzeit beenden?", PHASE_END: "Spielende"}
-	SWAP, CANCEL, RESET = "swap", "cancel", "reset"   # Aktionen neben den Phasennummern
+	SWAP, CANCEL, RESET, CORRECT = "swap", "cancel", "reset", "correct"   # Aktionen neben den Phasennummern
 
 	def __init__(self, controller):
 		self.c = controller
@@ -405,6 +541,10 @@ class PhaseSelector:
 		self.summary = False             # True = Zusammenfassung vor der 1. Halbzeit wird gezeigt
 		self.summary_change = False      # darin gewählt: False = OK, True = Ändern
 		self.menu_requested = False      # True = "Ändern" gedrückt, Hauptschleife öffnet das Menü
+		self.correction = None           # offenes Menü "Zeiten korrigieren"
+		self.notice = False              # Auswahlfenster ist ein Hinweis mit OK
+		self.notice_lines = ()
+		self.back_to_panel = False       # True = Korrektur beendet, Hauptschleife zeigt den Bedienpanel-Hinweis
 		self.blocked = False             # True = bedient, obwohl gesperrt (Uhr läuft)
 
 	def show_summary(self):
@@ -414,9 +554,12 @@ class PhaseSelector:
 		"""Auswahlfenster und Zusammenfassung schließen, ohne etwas zu ändern."""
 		self.summary = False
 		self.options = []
+		self.correction = None
+		self.notice = False
 
-	def _open(self, title: str, options: list):
-		self.title, self.options, self.index = title, options, 0
+	def _open(self, title: str, options: list, notice: bool = False):
+		"""notice = Hinweis, der mit OK quittiert werden muss (schließt nicht nach DIALOG_TIMEOUT_SEC)."""
+		self.title, self.options, self.index, self.notice = title, options, 0, notice
 		self._last_input = time.monotonic()
 
 	def _open_phase_dialog(self):
@@ -427,6 +570,8 @@ class PhaseSelector:
 			options = [("Halbzeit 2 starten", PHASE_SECOND_HALF)]
 			if SIDE_SWAP_MODE == "manual":
 				options.insert(0, ("Spielrichtung wechseln", self.SWAP))
+		if c.phase in GAME_PHASES:
+			options.append(("Zeiten korrigieren", self.CORRECT))
 		options.append((f"Zurück: {PHASE_NAMES[c.phase - 1]}", c.phase - 1))
 		options.append(("Abbrechen", self.CANCEL))
 		self._open(self.TITLES[c.phase], options)
@@ -434,11 +579,16 @@ class PhaseSelector:
 	def _execute(self, action):
 		c = self.c
 		self.options = []
+		if self.notice:
+			self.back_to_panel = True               # Shot-Clock-Hinweis quittiert: zurück ins Spiel
+		self.notice = False
 		if action == self.SWAP:
 			c.sides_swapped = not c.sides_swapped
 			print(f"[LOG] Toranzeige {'getauscht' if c.sides_swapped else 'wieder normal'}.")
 			self._open_phase_dialog()     # offen lassen, "Halbzeit 2 starten" ist als Nächstes dran
 			self.index = 1
+		elif action == self.CORRECT:
+			self.correction = TimeCorrection(c)
 		elif action == self.RESET:
 			c.set_phase(PHASE_PREP, "Drehgeber, bestätigt")
 		elif action == PHASE_PREP and c.needs_reset_confirm():
@@ -462,10 +612,20 @@ class PhaseSelector:
 					self.menu_requested = True
 				else:
 					c.set_phase(PHASE_FIRST_HALF, "Drehgeber, bestätigt")
+		elif self.correction is not None:
+			result = self.correction.update(steps, pressed)
+			if result:
+				reenabled = result == TimeCorrection.APPLY and self.correction.reenabled_shot
+				self.correction = None
+				self.back_to_panel = not reenabled      # sonst erst nach OK auf den Shot-Clock-Hinweis
+				if reenabled:
+					self._open("Hinweis", [("OK", self.CANCEL)], notice=True)
+					self.notice_lines = ("Spielzeit wurde", "geändert. Dadurch", "wird die Shotclock",
+										 "wieder aktiviert.")
 		elif self.options:
 			if steps or pressed:
 				self._last_input = time.monotonic()
-			elif time.monotonic() - self._last_input > DIALOG_TIMEOUT_SEC:
+			elif not self.notice and time.monotonic() - self._last_input > DIALOG_TIMEOUT_SEC:
 				self.close()
 			if steps:
 				self.index = max(0, min(len(self.options) - 1, self.index + steps))
@@ -482,6 +642,10 @@ class PhaseSelector:
 		"""Inhalt für DisplayManager.render_menu, None = nichts offen."""
 		if self.summary:
 			return summary_view(self.c, self.summary_change)
+		if self.correction is not None:
+			return self.correction.view()
+		if self.options and self.notice:
+			return ("notice", self.title, self.notice_lines, "OK")
 		if self.options:
 			hint = "Drehen = wählen, Drücken = OK"
 			if self.c.phase == PHASE_BREAK and self.c.sides_swapped:
@@ -847,13 +1011,16 @@ class ScoreboardController:
 
 	# --- Einstellungen aus dem Menü (im RAM, überstehen einen Neustart der Software) ---
 	def load_settings(self, path: str = SETTINGS_FILE):
-		data = self.read_state(path)
+		"""Liest die zuletzt gewählten Werte. Fehlt die Datei oder ein Wert, gilt der Standard aus SETTINGS."""
+		cfg = configparser.ConfigParser()
+		try:
+			cfg.read(path, encoding="utf-8-sig")
+		except (configparser.Error, UnicodeDecodeError) as e:
+			print(f"[LOG] {path} nicht lesbar ({e}) - Standardwerte.")
 		for key, _label, choices, _default, _unit in SETTINGS:
-			if data and data.get(key) in choices:
-				self.settings[key] = data[key]
-		for key in ("name1", "name2"):
-			if data and is_valid(data.get(key)) and data[key] != self.settings["name1"]:
-				self.settings[key] = data[key]
+			value = cfg.get(SETTINGS_SECTION, key, fallback="").strip()
+			if value.isdigit() and int(value) in choices:
+				self.settings[key] = int(value)
 		self.apply_settings()
 		self.reset_clocks()
 		print("[LOG] Einstellungen: " + ", ".join(f"{l} {self.settings[k]} {u}" for k, l, _c, _d, u in SETTINGS)
@@ -863,8 +1030,11 @@ class ScoreboardController:
 		return (self.name1 if team == 1 else self.name2) or f"Team {team}"
 
 	def change_setting(self, key: str, value, path: str = SETTINGS_FILE):
+		"""Neuer Wert gilt sofort. Zeiten kommen auf die SD-Karte, Teamnamen nur in dieses Spiel."""
+		changed = self.settings.get(key) != value
 		self.settings[key] = value
-		self._write_json(path, self.settings)
+		if changed and key in {k for k, *_ in SETTINGS}:
+			self._write_settings(path)
 		self.apply_settings()
 		self.reset_clocks()
 
@@ -909,6 +1079,7 @@ class ScoreboardController:
 		new_phase = max(PHASE_PREP, min(PHASE_END, int(new_phase)))
 		old_phase = self.phase
 		if new_phase == PHASE_PREP:
+			self.settings.update(name1="", name2="")   # neues Spiel: wieder "Team 1" / "Team 2"
 			self.apply_settings()   # neues Spiel: Werte aus dem Menü
 			self.reset_game()
 		else:
@@ -960,6 +1131,21 @@ class ScoreboardController:
 
 	def save_state(self, path: str = STATE_FILE):
 		self._write_json(path, self.state_dict())
+
+	def _write_settings(self, path: str):
+		"""Schreibt atomar und mit fsync: Ein Stromausfall darf die Datei auf der SD-Karte nicht beschädigen."""
+		tmp = f"{path}.tmp"
+		try:
+			with open(tmp, "w", encoding="utf-8") as f:
+				f.write("; Bedienpult: zuletzt gewählte Einstellungen, gelten für die nächsten Spiele\n"
+						f"[{SETTINGS_SECTION}]\n")
+				for key, label, choices, _default, unit in SETTINGS:
+					f.write(f"; {label} in {unit}: {', '.join(map(str, choices))}\n{key} = {self.settings[key]}\n")
+				f.flush()
+				os.fsync(f.fileno())
+			os.replace(tmp, path)
+		except OSError as e:
+			print(f"Einstellungen konnten nicht gespeichert werden: {e}")
 
 	@staticmethod
 	def _write_json(path: str, data: dict):
@@ -1163,12 +1349,21 @@ class DisplayManager:
 		("list", Titel, Zeilen, gewählte Zeile oder None, wird geändert?, Hinweis) oder
 		("summary", Titel, Zeilen, gewählter Button, Buttons, Hinweis) oder
 		("edit", Titel, Text, gewähltes Zeichen, Hinweis, Hinweis, Fehler?) oder
-		("hint", Titel, Zeilen, Balkenstufe 1..PANEL_HINT_STEPS).
+		("hint", Titel, Zeilen, Balkenstufe 1..PANEL_HINT_STEPS) oder
+		("notice", Titel, Zeilen, Button) - Hinweis, der mit dem Button quittiert wird.
 		Eine Zeile ist (Text, Wert) oder (Text, Wert, durchgestrichen?)."""
 		with canvas(self.device) as draw:
 			draw.rectangle((0, 0, 320, 240), fill="black")
 			draw.text((15, 8), menu[1], fill="yellow", font=self.font_mid)
 			draw.line((10, 38, 310, 38), fill="gray")
+			if menu[0] == "notice":
+				_kind, _title, lines, button = menu
+				for i, line in enumerate(lines):
+					draw.text((160 - draw.textlength(line, font=self.font_mid) / 2, 50 + i * 30), line,
+							  fill="white", font=self.font_mid)
+				draw.rectangle((86, 182, 234, 213), fill="yellow", outline="yellow", width=2)
+				draw.text((160 - draw.textlength(button, font=self.font_mid) / 2, 184), button, fill="black", font=self.font_mid)
+				return
 			if menu[0] == "hint":
 				_kind, _title, lines, level = menu
 				for i, line in enumerate(lines):
@@ -1339,12 +1534,21 @@ class DisplayThread(threading.Thread):
 		self.join(timeout=2)
 
 
-def panel_hint_view(rest: float):
-	"""Hinweis zu Beginn einer Halbzeit mit abnehmendem Balken, None = abgelaufen."""
+def hint_view(title: str, lines: tuple, rest: float, duration: float):
+	"""Hinweis mit abnehmendem Balken (rest von duration Sekunden übrig), None = abgelaufen."""
 	if rest <= 0:
 		return None
-	return ("hint", "Bedienpanel", ("Steuerung über das", "Bedienpanel startet"),
-			min(PANEL_HINT_STEPS, math.ceil(rest / PANEL_HINT_SEC * PANEL_HINT_STEPS)))
+	return ("hint", title, lines, min(PANEL_HINT_STEPS, math.ceil(rest / duration * PANEL_HINT_STEPS)))
+
+
+def panel_hint_view(rest: float):
+	"""Hinweis zu Beginn einer Halbzeit."""
+	return hint_view("Bedienpanel", ("Steuerung über das", "Bedienpanel startet"), rest, PANEL_HINT_SEC)
+
+
+def locked_hint_view(rest: float):
+	"""Hinweis, wenn der Drehregler bei laufender Uhr gedrückt wird."""
+	return hint_view("Uhr läuft", ("Aktion nur möglich,", 'wenn "Time out"'), rest, LOCKED_HINT_SEC)
 
 
 def handle_hardware_inputs(panel: ButtonPanel, controller: ScoreboardController, ui: dict):
@@ -1490,6 +1694,10 @@ def main(sim_file=None):
 				menu.open()
 			else:
 				selector.update(steps, pressed, encoder_enabled)
+				if selector.back_to_panel:
+					selector.back_to_panel = False
+					if controller.phase in GAME_PHASES and not controller.is_running:
+						panel_hint_until = time.monotonic() + PANEL_HINT_SEC
 				if selector.menu_requested:
 					selector.menu_requested = False
 					summary_after_menu = True
@@ -1530,18 +1738,21 @@ def main(sim_file=None):
 				shutdown_requested = True
 				break
 			prompt = resume.prompt_lines() if resume is not None and resume.active else None
-			if controller.is_running and time.monotonic() < locked_hint_until:
-				prompt = ["Aktion nur möglich,", 'wenn "Time out"']
 			if held >= SHUTDOWN_COUNTDOWN_AFTER_SEC:
 				if menu.active:
 					menu.close("Herunterfahren")
 				selector.close()
+				locked_hint_until = panel_hint_until = 0.0   # Countdown nicht verdecken
 				rest = int(SHUTDOWN_HOLD_SEC - held) + 1
 				prompt = [f"Herunterfahren in {rest} s", "Taster halten", "(Loslassen = Abbruch)"]
 
 			# 5b. Display
 			display_thread.prompt = prompt
-			display_thread.menu = menu.view() or selector.view() or panel_hint_view(panel_hint_until - time.monotonic())
+			now = time.monotonic()
+			if not controller.is_running:
+				locked_hint_until = 0.0     # Timeout gedrückt: Hinweis sofort weg
+			display_thread.menu = (menu.view() or selector.view() or locked_hint_view(locked_hint_until - now)
+								   or panel_hint_view(panel_hint_until - now))
 
 			time.sleep(0.02)
 

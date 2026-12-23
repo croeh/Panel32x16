@@ -21,6 +21,7 @@ venv/
 
 # Teamnamen gehören zum jeweiligen Pi
 TeamNamen.ini*
+Einstellungen.ini*
 
 # Build-Ordner: nur .uf2-Dateien versionieren
 build/*

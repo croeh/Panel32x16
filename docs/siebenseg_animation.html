@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>7-Segment – Timeout-Animation (Simulation)</title>
+<style>
+:root{--bg:#0d1117;--card:#161b22;--line:#30363d;--txt:#e6edf3;--dim:#8b949e;--acc:#f2cc60}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 18px 40px}
+h1{font-size:22px;margin:0 0 4px}
+p.sub{color:var(--dim);margin:0 0 20px}
+.wrap{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:20px}
+@media(max-width:760px){.wrap{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+.disp{display:flex;gap:14px;align-items:stretch;justify-content:center;background:#050607;border-radius:8px;padding:18px 10px}
+svg{display:block}
+.rows{font:11px ui-monospace,Menlo,monospace;color:var(--dim)}
+.state{text-align:center;margin-top:10px;font-weight:600}
+.state b{padding:2px 8px;border-radius:4px}
+label{display:block;margin:12px 0 4px;color:var(--dim);font-size:13px}
+input[type=range]{width:100%}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{background:#21262d;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:8px 14px;font:inherit;cursor:pointer}
+button:hover{border-color:var(--dim)}
+button.big{background:#3a2a00;border-color:var(--acc);color:var(--acc);font-weight:700;width:100%;padding:12px;font-size:16px}
+.term{background:#050607;border:1px solid var(--line);border-radius:8px;padding:10px;font:13px ui-monospace,Menlo,monospace}
+.term .out{height:150px;overflow:auto;white-space:pre-wrap;color:#9fe0a8}
+.term .in{display:flex;gap:6px;margin-top:8px;align-items:center}
+.term input{flex:1;background:transparent;border:0;border-bottom:1px solid var(--line);color:var(--txt);font:inherit;padding:4px}
+.term input:focus{outline:none;border-color:var(--acc)}
+code{background:#21262d;padding:1px 5px;border-radius:4px;font-size:13px}
+.note{color:var(--dim);font-size:13px;margin-top:14px}
+.chk{display:flex;gap:6px;align-items:center;margin-top:12px;color:var(--txt);font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>7-Segment-Anzeige – Timeout-Animation</h1>
+<p class="sub">Simulation zum Ansehen vor dem Flashen. 7 Segmente × 8 LEDs = 56 WS2812B, nach Zeilen von oben (0) nach unten geordnet.</p>
+
+<div class="wrap">
+ <div class="card">
+  <div class="disp">
+   <svg id="seg" viewBox="-1.2 -1.2 12.4 21.4" width="190" height="328" aria-label="7-Segment-Anzeige"></svg>
+   <svg id="rows" class="rows" viewBox="0 -1.2 3 21.4" width="34" height="328" aria-hidden="true"></svg>
+  </div>
+  <div class="state" id="state"></div>
+  <div style="margin-top:14px"><button class="big" id="toggle">Timeout umschalten</button></div>
+  <label class="chk"><input type="checkbox" id="count" checked> Ziffer zählt wie die Sekunden-Einerstelle</label>
+ </div>
+
+ <div class="card">
+  <label for="dur">Dauer: <b id="durV"></b> ms</label>
+  <input type="range" id="dur" min="100" max="5000" step="50">
+  <label for="slow">Zeitlupe: <b id="slowV"></b></label>
+  <input type="range" id="slow" min="1" max="10" step="1" value="1">
+  <label class="chk"><input type="checkbox" id="on"> Animation aktiv (sonst springt die Farbe sofort um)</label>
+  <div class="row" style="margin-top:12px">
+   <button data-cmd="7Sanimation 1 500 1">7Sanimation 1 500 1</button>
+   <button data-cmd="7Sanimation 1 1000 1">7Sanimation 1 1000 1</button>
+   <button data-cmd="7Sanimation 1 500 0">7Sanimation 1 500 0</button>
+  </div>
+
+  <label>Terminal (wie über USB am Pico)</label>
+  <div class="term">
+   <div class="out" id="out"></div>
+   <div class="in"><span>&gt;</span><input id="cmd" placeholder="7Sanimation 1 500 1   oder   7Sanimation ?" autocomplete="off" spellcheck="false"></div>
+  </div>
+  <p class="note">Rot: die Zeilen springen von <b>unten nach oben</b> um. Grün: von <b>oben nach unten</b>.
+   Wird mitten in der Animation zurückgeschaltet, läuft sie ab der erreichten Zeile zurück – es gibt keinen Sprung.
+   Die Zeilennummern rechts zeigen, welche Zeile gerade rot ist.</p>
+ </div>
+</div>
+</main>
+
+<script>
+/* ---- Geometrie: Segment a..g, je 8 LEDs, Koordinaten in LED-Abständen ---- */
+const L = 8;
+const SEG = {
+ a: i => [1+i, 0],     f: i => [0, 1+i],     b: i => [L+1, 1+i],
+ g: i => [1+i, L+1],   e: i => [0, L+2+i],   c: i => [L+1, L+2+i],
+ d: i => [1+i, 2*L+2]
+};
+const DIGITS = ['abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg'];
+const ROWS = 2*L + 3;            // Zeilen von oben (0) bis unten
+const GREEN = '#21d13c', RED = '#ff2b1f', OFF = '#16191d';
+
+const svg = document.getElementById('seg'), rowsSvg = document.getElementById('rows');
+const leds = [];
+for (const s of 'abcdefg') for (let i = 0; i < L; i++) {
+  const [x, y] = SEG[s](i);
+  const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+  c.setAttribute('cx', x); c.setAttribute('cy', y); c.setAttribute('r', 0.38);
+  svg.appendChild(c); leds.push({ s, y, el: c });
+}
+const rowLabels = [];
+for (let y = 0; y < ROWS; y++) {
+  const t = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  t.setAttribute('x', 0.2); t.setAttribute('y', y + 0.3); t.setAttribute('font-size', 0.8);
+  t.textContent = y + 1; rowsSvg.appendChild(t); rowLabels.push(t);
+}
+
+/* ---- Zustand wie im Pico ---- */
+const cfg = { prog: 1, ms: 500, on: true };
+let timeout = false;
+let red = 0;          // Anzahl roter Zeilen von unten gezählt (0 = alles grün, ROWS = alles rot), als Bruchzahl
+let last = performance.now();
+let digit = 8, digitT = 0;
+
+function step(now) {
+  const dt = (now - last) / +slow.value; last = now;
+  const target = timeout ? ROWS : 0;
+  if (!cfg.on) red = target;
+  else if (red !== target) {
+    const d = dt / cfg.ms * ROWS;                 // ganze Strecke in cfg.ms
+    red = timeout ? Math.min(target, red + d) : Math.max(target, red - d);
+  }
+  if (document.getElementById('count').checked) {
+    digitT += dt; if (digitT >= 1000) { digitT -= 1000; digit = (digit + 9) % 10; }
+  }
+  draw(); requestAnimationFrame(step);
+}
+function draw() {
+  const lit = DIGITS[digit], redRows = Math.floor(red + 1e-9);
+  for (const l of leds) {
+    const isRed = l.y >= ROWS - redRows;           // die unteren redRows Zeilen
+    l.el.setAttribute('fill', lit.includes(l.s) ? (isRed ? RED : GREEN) : OFF);
+  }
+  rowLabels.forEach((t, y) => t.setAttribute('fill', y >= ROWS - redRows ? RED : '#8b949e'));
+  const busy = redRows !== (timeout ? ROWS : 0);
+  stateEl.innerHTML = `${timeout ? '<b style="background:#4a0f0c;color:#ff8a80">TIMEOUT – rot</b>' : '<b style="background:#0d3a16;color:#7ee787">läuft – grün</b>'}`
+    + (busy ? ` &nbsp;Animation: ${redRows}/${ROWS} Zeilen rot` : '');
+}
+
+/* ---- Bedienung ---- */
+const stateEl = document.getElementById('state'), out = document.getElementById('out');
+const dur = document.getElementById('dur'), on = document.getElementById('on'), slow = document.getElementById('slow');
+function sync() {
+  dur.value = cfg.ms; on.checked = cfg.on;
+  document.getElementById('durV').textContent = cfg.ms;
+  document.getElementById('slowV').textContent = slow.value === '1' ? 'aus (echte Zeit)' : slow.value + '× langsamer';
+}
+function print(s) { out.textContent += s + '\n'; out.scrollTop = out.scrollHeight; }
+function status() { return `[7S] Animation ${cfg.prog} | ${cfg.ms} ms | ${cfg.on ? 'aktiv' : 'aus'} | ${ROWS} Zeilen, ${(cfg.ms / ROWS).toFixed(1)} ms je Zeile`; }
+function command(line) {
+  print('> ' + line);
+  const a = line.trim().split(/\s+/);
+  if (a[0].toLowerCase() !== '7sanimation') { print('[7S] unbekannt - "7Sanimation ?" fuer Hilfe'); return; }
+  if (a.length === 1 || a[1] === '?') {
+    print('[7S] 7Sanimation <nr> <ms> <aktiv>   z. B. 7Sanimation 1 500 1\n     nr: 1 = Zeilen (rot von unten, gruen von oben)\n     ms: 100..5000   aktiv: 1 = an, 0 = sofort umschalten\n' + status());
+    return;
+  }
+  const [nr, ms, act] = a.slice(1).map(Number);
+  if (a.length !== 4 || nr !== 1 || !(ms >= 100 && ms <= 5000) || !(act === 0 || act === 1)) {
+    print('[7S] Eingabe pruefen: 7Sanimation 1 <100..5000> <0|1>'); return;
+  }
+  cfg.prog = nr; cfg.ms = Math.round(ms); cfg.on = act === 1; sync(); print(status());
+}
+document.getElementById('toggle').onclick = () => { timeout = !timeout; };
+document.addEventListener('keydown', e => { if (e.code === 'Space' && e.target.tagName !== 'INPUT') { e.preventDefault(); timeout = !timeout; } });
+dur.oninput = () => { cfg.ms = +dur.value; sync(); };
+on.onchange = () => { cfg.on = on.checked; sync(); };
+slow.oninput = sync;
+document.getElementById('cmd').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.value.trim()) { command(e.target.value); e.target.value = ''; }
+});
+document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => command(b.dataset.cmd));
+sync(); print(status()); print('Leertaste oder Knopf schaltet Timeout um.');
+requestAnimationFrame(t => { last = t; step(t); });
+</script>
+</body>
+</html>

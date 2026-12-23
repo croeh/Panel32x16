@@ -32,6 +32,7 @@ add_executable(rp2350_scoreboard
     src/matrix.cpp
     src/w5500_udp.cpp
     src/siebenSeg.cpp
+    src/console.cpp
 )
 
 # SIEBENSEG_TEST: Testfunktion 7-Segment (Befehle über USB). Abschalten: cmake -B build -DSIEBENSEG_TEST=OFF

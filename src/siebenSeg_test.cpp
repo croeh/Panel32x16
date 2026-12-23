@@ -45,8 +45,6 @@ int      g_digit   = DEFAULT_DIGIT; // -1 = Ziffer aus dem Telegramm, sonst fest
 uint8_t  g_last_mask = 0xFF, g_last_phase = 0xFF, g_last_pct = 0xFF;
 bool     g_dirty = true;
 
-char     g_line[64];
-size_t   g_len = 0;
 
 uint8_t currentMask() {
 	return g_digit >= 0 ? DIGIT_LUT[g_digit] : SiebenSeg_currentMask();
@@ -162,7 +160,9 @@ bool parseColor(const char* s) {
 	return true;
 }
 
-void execute(char* line) {
+} // namespace
+
+void SiebenSegTest_execute(char* line) {
 	for (char* c = line; *c; ++c) *c = static_cast<char>(std::tolower(static_cast<unsigned char>(*c)));
 	char* argv[6] = {};
 	int argc = 0;
@@ -216,31 +216,11 @@ void execute(char* line) {
 	printf("[SEG-TEST] unbekannt - 'seg ?' fuer Hilfe\n");
 }
 
-void readSerial() {
-	int ch;
-	while ((ch = getchar_timeout_us(0)) != PICO_ERROR_TIMEOUT) {
-		if (ch == '\r' || ch == '\n') {
-			if (g_len > 0) {
-				putchar('\n');
-				g_line[g_len] = '\0';
-				execute(g_line);
-				g_len = 0;
-			}
-		} else if (ch == 0x7F || ch == 0x08) {          // Rücktaste
-			if (g_len > 0) { --g_len; printf("\b \b"); }
-		} else if (g_len < sizeof(g_line) - 1 && ch >= 0x20 && ch < 0x7F) {
-			g_line[g_len++] = static_cast<char>(ch);
-			putchar(ch);                                // Echo, damit man sieht, was man tippt
-		}
-	}
-}
-} // namespace
 
 bool SiebenSegTest_active() { return g_active; }
 bool SiebenSegTest_logVerbose() { return g_verbose; }
 
 void SiebenSegTest_poll() {
-	readSerial();
 	if (!g_active) return;
 
 	const uint8_t mask = currentMask();

@@ -3,6 +3,9 @@
 #include "ws2812.pio.h"
 #include "siebenSeg_test.hpp"   // SIEBENSEG_TEST
 #include "pico/stdlib.h"
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 
 namespace {
@@ -53,6 +56,23 @@ uint32_t g_fb[NUM_TOTAL_LEDS] = {0};
 uint8_t  g_mask = 0;   // zuletzt angeforderte Segmente
 bool     g_timeout = false;   // false = grün, true = rot (nur je eine Farbe: spart Strom gegenüber Weiß)
 
+// --- Animation beim Farbwechsel ---
+constexpr uint8_t ROWS = Config::SIEBEN_SEG_ROWS;
+bool     g_anim_active  = Config::SIEBEN_SEG_ANIM_ACTIVE;
+uint8_t  g_anim_program = Config::SIEBEN_SEG_ANIM_PROGRAM;
+uint16_t g_anim_ms      = Config::SIEBEN_SEG_ANIM_MS;
+// Rote Zeilen von unten gezählt, in 1/1000 Zeile (0 = alles grün, ROWS*1000 = alles rot).
+// Ein einziger Wert für beide Richtungen: rot wächst von unten nach oben, grün kommt von oben zurück.
+// Wird mitten in der Animation umgeschaltet, läuft sie ab der erreichten Zeile zurück.
+uint32_t g_red_milli   = 0;
+uint8_t  g_red_rows    = 0;   // zuletzt gezeichnet
+uint64_t g_last_us     = 0;
+uint32_t g_rest        = 0;   // Rest der letzten Teilung: kurze Schleifendurchläufe gehen nicht verloren
+
+uint8_t ledRow(uint8_t seg, uint8_t led) {
+	return static_cast<uint8_t>(Config::SIEBEN_SEG_FIRST_ROW[seg] + Config::SIEBEN_SEG_ROW_STEP[seg] * led);
+}
+
 uint32_t packScaledGrb(uint8_t r, uint8_t g, uint8_t b, uint8_t percent) {
 	const uint16_t scale = static_cast<uint16_t>(percent) * 255U / 100U;
 	const uint8_t rs = static_cast<uint8_t>((static_cast<uint16_t>(r) * scale) >> 8);
@@ -65,10 +85,11 @@ uint32_t packScaledGrb(uint8_t r, uint8_t g, uint8_t b, uint8_t percent) {
 
 void setSegmentState(uint8_t seg_idx, bool active, uint8_t percent) {
 	if (seg_idx >= NUM_SEGMENTS) return;
-	const uint32_t grb = active ? packScaledGrb(g_timeout ? 255 : 0, g_timeout ? 0 : 255, 0, percent) : 0U;
+	const uint32_t green = active ? packScaledGrb(0, 255, 0, percent) : 0U;
+	const uint32_t red   = active ? packScaledGrb(255, 0, 0, percent) : 0U;
 	const uint16_t start = static_cast<uint16_t>(seg_idx) * LEDS_PER_SEGMENT;
 	for (uint8_t i = 0; i < LEDS_PER_SEGMENT; ++i) {
-		g_fb[start + i] = grb;
+		g_fb[start + i] = ledRow(seg_idx, i) >= ROWS - g_red_rows ? red : green;
 	}
 }
 
@@ -107,6 +128,80 @@ void SiebenSeg_setBrightLevel(uint8_t level) {
 
 void SiebenSeg_setTimeout(bool timeout) {
 	g_timeout = timeout;
+	if (!g_anim_active) {                       // ohne Animation: sofort umschalten
+		g_red_milli = timeout ? ROWS * 1000U : 0U;
+		g_red_rows  = timeout ? ROWS : 0;
+	}
+}
+
+void SiebenSeg_update() {
+	const uint64_t now = time_us_64();
+	const uint64_t dt  = now - g_last_us;
+	g_last_us = now;
+	const uint32_t target = g_timeout ? ROWS * 1000U : 0U;
+	if (g_red_milli == target) { g_rest = 0; return; }
+	if (!g_anim_active) {
+		g_red_milli = target;
+	} else {
+		// ganze Strecke (ROWS Zeilen) in g_anim_ms: µs * Zeilen / ms = 1/1000 Zeile
+		const uint64_t sum  = (dt > 10000000ULL ? 10000000ULL : dt) * ROWS + g_rest;
+		const uint64_t q    = sum / g_anim_ms;
+		g_rest = static_cast<uint32_t>(sum % g_anim_ms);
+		const uint32_t step = q > ROWS * 1000U ? ROWS * 1000U : static_cast<uint32_t>(q);
+		if (g_red_milli < target) g_red_milli = (target - g_red_milli > step) ? g_red_milli + step : target;
+		else                      g_red_milli = (g_red_milli - target > step) ? g_red_milli - step : target;
+	}
+	const uint8_t rows = static_cast<uint8_t>(g_red_milli / 1000U);
+	if (rows != g_red_rows) {
+		g_red_rows = rows;
+		renderMask(g_mask);                      // nur bei einer neuen Zeile senden
+	}
+}
+
+bool SiebenSeg_setAnimation(uint8_t program, uint16_t ms, bool active) {
+	if (program != 1 || ms < Config::SIEBEN_SEG_ANIM_MS_MIN || ms > Config::SIEBEN_SEG_ANIM_MS_MAX) return false;
+	g_anim_program = program;
+	g_anim_ms      = ms;
+	g_anim_active  = active;
+	return true;
+}
+
+void SiebenSeg_printAnimation() {
+	printf("[7S] Animation %u | %u ms | %s | %u Zeilen, %u ms je Zeile (gilt bis zum Neustart)\n",
+	       g_anim_program, g_anim_ms, g_anim_active ? "aktiv" : "aus (Farbe springt sofort)",
+	       ROWS, static_cast<unsigned>(g_anim_ms / ROWS));
+}
+
+bool SiebenSeg_command(char* line) {
+	char* argv[5] = {};
+	int argc = 0;
+	for (char* tok = std::strtok(line, " \t"); tok && argc < 5; tok = std::strtok(nullptr, " \t")) argv[argc++] = tok;
+	if (argc == 0) return false;
+	for (char* c = argv[0]; *c; ++c) *c = static_cast<char>(std::tolower(static_cast<unsigned char>(*c)));
+	if (std::strcmp(argv[0], "7sanimation") != 0) return false;
+	if (argc == 1 || std::strcmp(argv[1], "?") == 0) {
+		printf("[7S] 7Sanimation <nr> <ms> <aktiv>   z. B. 7Sanimation 1 500 1\n"
+		       "     nr: 1 = Zeilen (rot von unten, gruen von oben)\n"
+		       "     ms: %u..%u   aktiv: 1 = an, 0 = Farbe springt sofort\n",
+		       Config::SIEBEN_SEG_ANIM_MS_MIN, Config::SIEBEN_SEG_ANIM_MS_MAX);
+		SiebenSeg_printAnimation();
+		return true;
+	}
+	long v[3] = {};
+	bool ok = argc == 4;
+	for (int i = 0; ok && i < 3; ++i) {
+		char* end;
+		v[i] = std::strtol(argv[i + 1], &end, 10);
+		ok = *end == '\0' && v[i] >= 0 && v[i] <= 65535;
+	}
+	if (!ok || v[2] > 1 || !SiebenSeg_setAnimation(static_cast<uint8_t>(v[0] > 255 ? 0 : v[0]),
+	                                                static_cast<uint16_t>(v[1]), v[2] == 1)) {
+		printf("[7S] Eingabe pruefen: 7Sanimation 1 <%u..%u> <0|1>   ('7Sanimation ?' fuer Hilfe)\n",
+		       Config::SIEBEN_SEG_ANIM_MS_MIN, Config::SIEBEN_SEG_ANIM_MS_MAX);
+		return true;
+	}
+	SiebenSeg_printAnimation();
+	return true;
 }
 
 uint8_t SiebenSeg_getBrightLevel() {
