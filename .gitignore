@@ -26,3 +26,6 @@ Einstellungen.ini*
 # Build-Ordner: nur .uf2-Dateien versionieren
 build/*
 !build/*.uf2
+
+# Unterlagen und Zugangsdaten von Kayakers.nl (API-Doku, Mails, Postman) - nicht ins Repository
+Kayakers_nl/
