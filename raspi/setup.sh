@@ -48,6 +48,16 @@ BOOT_LED_GPIO="${BOOT_LED_GPIO:-16}"               # LED direkt am GPIO, blinkt 
 BACKLIGHT_GPIO="${BACKLIGHT_GPIO:-18}"             # ILI9341-Backlight (HIGH = an)
 SERVICE_NAME="watchdog.service"
 
+# Netzwerk (Schritt network): feste IP am Kabel, damit der Pi den Pico auch ohne DHCP-Server
+# (Turnier: nur der PoE-Switch) erreicht. Das Internet läuft bevorzugt über WLAN (Metrik 600 < 700).
+LAN_DEVICE="${LAN_DEVICE:-eth0}"
+LAN_ADDRESS="${LAN_ADDRESS:-192.168.1.226/24}"
+LAN_GATEWAY="${LAN_GATEWAY:-192.168.1.1}"
+LAN_DNS="${LAN_DNS:-192.168.1.1}"
+LAN_ROUTE_METRIC="${LAN_ROUTE_METRIC:-700}"
+WIFI_COUNTRY="${WIFI_COUNTRY:-DE}"
+POLKIT_RULE="/etc/polkit-1/rules.d/50-kanupolo-networkmanager.rules"
+
 # GPIOs (BCM), die von Display, I2C, SPI, Tastern und Schaltern belegt sind
 USED_GPIOS=(2 3 8 9 10 11 13 14 15 17 18 22 23 24 25 26 27)
 
@@ -66,7 +76,7 @@ PIP_TEST_PACKAGES=(                                # nur für die Testskripte il
 # =============================================================================
 # SCHRITTE: Reihenfolge und Beschreibung
 # =============================================================================
-DEFAULT_STEPS=(packages interfaces bootled python software service shutdown)
+DEFAULT_STEPS=(packages interfaces bootled python software service shutdown network)
 OPTIONAL_STEPS=(testtools)
 
 declare -A STEP_INFO=(
@@ -77,6 +87,7 @@ declare -A STEP_INFO=(
 	[software]="Software aus GitHub laden (${REPO_BRANCH}) und nach ${DEPLOY_DIR} kopieren"
 	[service]="Autostart-Dienst ${SERVICE_NAME} (watchdog.py) einrichten"
 	[shutdown]="Herunterfahren per Drehregler erlauben (sudo-Regel) + Backlight danach aus"
+	[network]="WLAN für das Bedienpult freigeben (polkit), Land ${WIFI_COUNTRY}, feste IP ${LAN_ADDRESS} an ${LAN_DEVICE}"
 	[testtools]="(optional) Adafruit-Bibliotheken für die ILI9341-Testskripte"
 )
 
@@ -377,6 +388,95 @@ step_shutdown() {
 	fi
 }
 
+step_network() {
+	command -v nmcli >/dev/null 2>&1 || die "nmcli fehlt - NetworkManager ist nicht installiert."
+	systemctl is-active --quiet NetworkManager || die "NetworkManager läuft nicht."
+
+	# 1. Verschlüsselung der gespeicherten WLAN-Kennwörter (wlan_store.py)
+	apt_install python3-cryptography
+
+	# 2. polkit-Regel: Bedienpult1.py (läuft als ${PI_USER}, ohne Anmeldesitzung) darf WLAN suchen,
+	#    verbinden, Verbindungen anlegen/löschen und WLAN ein-/ausschalten - ohne Passwortabfrage.
+	local rule_content
+	rule_content="// Angelegt von setup.sh (Schritt network): WLAN-Setup im Bedienpult
+polkit.addRule(function(action, subject) {
+	var allowed = [
+		\"org.freedesktop.NetworkManager.network-control\",
+		\"org.freedesktop.NetworkManager.wifi.scan\",
+		\"org.freedesktop.NetworkManager.enable-disable-wifi\",
+		\"org.freedesktop.NetworkManager.settings.modify.system\",
+		\"org.freedesktop.NetworkManager.settings.modify.own\"
+	];
+	if (subject.user == \"${PI_USER}\" && allowed.indexOf(action.id) >= 0) {
+		return polkit.Result.YES;
+	}
+});"
+	if [[ -f "$POLKIT_RULE" && "$(cat "$POLKIT_RULE")" == "$rule_content" ]]; then
+		ok "polkit-Regel für das WLAN-Setup ist aktuell."
+	else
+		mkdir -p "$(dirname "$POLKIT_RULE")"
+		local tmp
+		tmp="$(mktemp)"
+		printf '%s\n' "$rule_content" > "$tmp"
+		install -m 0644 -o root -g root "$tmp" "$POLKIT_RULE"
+		rm -f "$tmp"
+		ok "polkit-Regel geschrieben: ${POLKIT_RULE} (wirkt sofort)"
+	fi
+
+	# 3. WLAN-Land (Funkvorschriften) und WLAN einschalten
+	if command -v raspi-config >/dev/null 2>&1; then
+		if [[ "$(raspi-config nonint get_wifi_country 2>/dev/null)" == "$WIFI_COUNTRY" ]]; then
+			ok "WLAN-Land ist ${WIFI_COUNTRY}."
+		else
+			raspi-config nonint do_wifi_country "$WIFI_COUNTRY" >/dev/null && ok "WLAN-Land auf ${WIFI_COUNTRY} gesetzt."
+		fi
+	else
+		warn "raspi-config fehlt - WLAN-Land nicht gesetzt."
+	fi
+	command -v rfkill >/dev/null 2>&1 && rfkill unblock wifi || true
+	if [[ "$(nmcli radio wifi)" == "enabled" ]]; then
+		ok "WLAN ist eingeschaltet."
+	else
+		nmcli radio wifi on && ok "WLAN eingeschaltet."
+	fi
+
+	# 4. Feste IP am Kabel: Die vorhandene Verbindung von ${LAN_DEVICE} wird umgestellt (nicht neu angelegt).
+	local con
+	con="$(nmcli -g GENERAL.CONNECTION device show "$LAN_DEVICE" 2>/dev/null || true)"
+	[[ -n "$con" ]] || con="$(nmcli -t -f NAME,TYPE,DEVICE connection show | awk -F: -v d="$LAN_DEVICE" '$2=="802-3-ethernet" && ($3==d || $3=="") {print $1; exit}')"
+	[[ -n "$con" ]] || die "Keine Kabelverbindung für ${LAN_DEVICE} gefunden."
+
+	local want="manual|${LAN_ADDRESS}|${LAN_GATEWAY}|${LAN_DNS}|${LAN_ROUTE_METRIC}|${LAN_ROUTE_METRIC}"
+	local have
+	have="$(nmcli -g ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.route-metric,ipv6.route-metric connection show "$con" | paste -sd'|')"
+	if [[ "$have" == "$want" ]]; then
+		ok "${LAN_DEVICE} ('${con}') hat schon die feste IP ${LAN_ADDRESS}."
+		return 0
+	fi
+	log "Bisher (${con}): ${have}"
+	if ! ask_yes_no "Kabelnetz ${LAN_DEVICE} ('${con}') auf eine feste IP umstellen?
+
+  Adresse : ${LAN_ADDRESS}
+  Gateway : ${LAN_GATEWAY}  (Metrik ${LAN_ROUTE_METRIC}, WLAN wird fürs Internet bevorzugt)
+  DNS     : ${LAN_DNS}
+
+Die Adresse darf im Router nicht per DHCP an ein anderes Gerät gehen.
+Eine ssh-Verbindung kann dabei kurz hängen."; then
+		warn "Feste IP nicht eingestellt."
+		return 0
+	fi
+	# Sicherung der bisherigen Einstellungen, um sie notfalls von Hand zurückzusetzen
+	nmcli -g ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,ipv4.route-metric connection show "$con" \
+		> "/root/kanupolo-lan-vorher.${RUN_STAMP}.txt" || true
+	nmcli connection modify "$con" \
+		ipv4.method manual ipv4.addresses "$LAN_ADDRESS" ipv4.gateway "$LAN_GATEWAY" \
+		ipv4.dns "$LAN_DNS" ipv4.route-metric "$LAN_ROUTE_METRIC" ipv6.route-metric "$LAN_ROUTE_METRIC" \
+		connection.autoconnect yes
+	# reapply ändert die laufende Verbindung, ohne sie abzubauen; klappt das nicht, neu aufbauen
+	nmcli device reapply "$LAN_DEVICE" 2>/dev/null || nmcli connection up "$con" >/dev/null
+	ok "${LAN_DEVICE}: feste IP ${LAN_ADDRESS} (vorher gesichert in /root/kanupolo-lan-vorher.${RUN_STAMP}.txt)"
+}
+
 # =============================================================================
 # WEITERE AKTIONEN (nur im Menü)
 # =============================================================================
@@ -405,6 +505,13 @@ action_status() {
 	systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null && b=1 || b=0; status_line $b "${SERVICE_NAME} läuft"
 	[[ -f /etc/sudoers.d/020-kanupolo-shutdown ]] && b=1 || b=0; status_line $b "Herunterfahren per Drehregler erlaubt (sudo-Regel)"
 	[[ -x /usr/lib/systemd/system-shutdown/kanupolo-backlight-off ]] && b=1 || b=0; status_line $b "Backlight nach dem Herunterfahren aus"
+	[[ -f "$POLKIT_RULE" ]] && b=1 || b=0; status_line $b "WLAN-Setup im Bedienpult erlaubt (polkit-Regel)"
+	[[ "$(nmcli radio wifi 2>/dev/null)" == "enabled" ]] && b=1 || b=0; status_line $b "WLAN eingeschaltet"
+	local lan_con lan_method=""
+	lan_con="$(nmcli -g GENERAL.CONNECTION device show "$LAN_DEVICE" 2>/dev/null || true)"
+	[[ -n "$lan_con" ]] && lan_method="$(nmcli -g ipv4.method,ipv4.addresses connection show "$lan_con" 2>/dev/null | paste -sd' ' || true)"
+	[[ "$lan_method" == manual* ]] && b=1 || b=0; status_line $b "Feste IP an ${LAN_DEVICE}: ${lan_method:-keine Verbindung}"
+	echo "  Netzwerk: $(ip -4 -br addr | awk '$1!="lo"{printf "%s %s  ", $1, $3}')"
 	if [[ -f "${DEPLOY_DIR}/tasten.json" ]]; then
 		status_line 1 "Taster erkannt: $(grep -c '"addr"' "${DEPLOY_DIR}/tasten.json") von 7 (tasten.json)"
 	else

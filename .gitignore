@@ -29,3 +29,6 @@ build/*
 
 # Unterlagen und Zugangsdaten von Kayakers.nl (API-Doku, Mails, Postman) - nicht ins Repository
 Kayakers_nl/
+
+# Gespeicherte WLAN-Netze (verschlüsselt) gehören zum jeweiligen Pi
+WLAN_Netze.dat*

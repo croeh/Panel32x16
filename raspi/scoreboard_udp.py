@@ -43,6 +43,9 @@ from dataclasses import dataclass
 # DEFAULT_HOST = "192.168.1.101" # IP des RP2350
 DEFAULT_HOST = "192.168.1.255"   # Broadcast
 DEFAULT_PORT = 5005
+# Telegramme immer über das Kabel zum Pico senden. Ist zusätzlich ein WLAN im selben Netz verbunden
+# (z. B. Haus-WLAN 192.168.1.x, Route mit Metrik 600 < 700), ginge der Broadcast sonst über wlan0.
+DEFAULT_IFACE = "eth0"
 
 PREAMBLE = "ABABABABAB"
 POSTFIX = "FFFFFFFF"
@@ -118,6 +121,21 @@ def build_frame(s: Snapshot) -> bytes:
 	return f"{PREAMBLE}{payload}{checksum(payload):02X}{POSTFIX}".encode("ascii")
 
 
+def make_socket(addr, iface=DEFAULT_IFACE, log=print):
+	"""UDP-Socket, bei Broadcast-Ziel mit SO_BROADCAST, an iface gebunden (falls vorhanden).
+	Ohne iface (z. B. Simulation am Mac) wird ungebunden über die normale Route gesendet."""
+	sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+	if addr[0].endswith(".255"):
+		sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+	if iface and hasattr(socket, "SO_BINDTODEVICE"):
+		try:
+			sock.setsockopt(socket.SOL_SOCKET, socket.SO_BINDTODEVICE, iface.encode())
+		except OSError as exc:
+			if log:
+				log(f"[UDP] Senden nicht an {iface} gebunden ({exc}) - normale Route.")
+	return sock
+
+
 class ScoreboardUdpSender(threading.Thread):
 	"""Sendet fortlaufend Telegramme. Fehler (Netz weg, Lesefehler) beenden den Thread nicht."""
 
@@ -150,10 +168,8 @@ class ScoreboardUdpSender(threading.Thread):
 		Mehrfach, weil UDP einzelne Pakete verlieren kann."""
 		self.stop()
 		frame = build_frame(Snapshot(active=False, led_bright=get_led_bright()))
-		sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+		sock = make_socket(self._addr, log=None)
 		try:
-			if self._addr[0].endswith(".255"):
-				sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
 			for _ in range(repeats):
 				try:
 					sock.sendto(frame, self._addr)
@@ -173,9 +189,7 @@ class ScoreboardUdpSender(threading.Thread):
 			self._log(f"[UDP] {message}")
 
 	def run(self):
-		sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-		if self._addr[0].endswith(".255"):
-			sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+		sock = make_socket(self._addr, log=self._log)
 		try:
 			while not self._halt.is_set():
 				if self._halt.wait(self._start_gap):		  # "Start 50 ms"
