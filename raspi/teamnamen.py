@@ -97,6 +97,29 @@ for _start, _chars in ((16, "QWERTZUIOPÜ"), (30, "ASDFGHJKLÖÄ"), (44, "YXCVBN
 _KEYS.update({1: "ESC", 14: "BACK", 28: "ENTER", 96: "ENTER", 103: "UP", 105: "UP", 106: "DOWN", 108: "DOWN",
 			  60: "RENAME", 111: "DELETE"})   # F2, Entf
 
+# Textmodus (Keyboard.text_mode, z. B. WLAN-Kennwort): Kleinbuchstaben, Umschalt- und AltGr-Taste,
+# deutsches Layout. Tastencode -> (normal, mit Umschalt, mit AltGr); None = keine Belegung.
+_TEXT_KEYS = {}
+for _start, _chars in ((16, "qwertzuiop"), (30, "asdfghjkl"), (44, "yxcvbnm")):
+	for _i, _c in enumerate(_chars):
+		_TEXT_KEYS[_start + _i] = (_c, _c.upper(), None)
+_TEXT_KEYS[16] = ("q", "Q", "@")
+for _i, (_n, _s) in enumerate(zip("1234567890", '!"§$%&/()=')):
+	_TEXT_KEYS[2 + _i] = (_n, _s, None)
+_TEXT_KEYS.update({
+	8: ("7", "/", "{"), 9: ("8", "(", "["), 10: ("9", ")", "]"), 11: ("0", "=", "}"),
+	12: ("ß", "?", "\\"), 13: ("´", "`", None), 26: ("ü", "Ü", None), 27: ("+", "*", "~"),
+	39: ("ö", "Ö", None), 40: ("ä", "Ä", None), 41: ("^", "°", None), 43: ("#", "'", None),
+	51: (",", ";", None), 52: (".", ":", None), 53: ("-", "_", None), 86: ("<", ">", "|"),
+	57: (" ", " ", None),
+	55: ("*", "*", None), 74: ("-", "-", None), 78: ("+", "+", None), 98: ("/", "/", None), 83: (",", ",", None),
+})
+for _start, _chars in ((71, "789"), (75, "456"), (79, "123")):
+	for _i, _c in enumerate(_chars):
+		_TEXT_KEYS[_start + _i] = (_c, _c, None)
+_TEXT_KEYS[82] = ("0", "0", None)
+_SHIFT_CODES, _ALTGR_CODES = (42, 54), (100,)
+
 _EVENT = struct.Struct("@llHHi")
 _EV_KEY = 1
 _EVIOCGRAB = 0x40044590
@@ -113,6 +136,9 @@ class Keyboard:
 		self._fds = {}            # Pfad -> Dateideskriptor
 		self._open = False
 		self._next_scan = 0.0
+		self.text_mode = False    # True = Zeichen wie getippt (klein/groß, Sonderzeichen), für freie Texte
+		self._shift = False
+		self._altgr = False
 
 	@property
 	def connected(self) -> bool:
@@ -161,8 +187,19 @@ class Keyboard:
 				if fd is not None:
 					os.close(fd)
 
+	def _text_char(self, code: int):
+		"""Zeichen im Textmodus oder None (dann gilt die normale Belegung, z. B. ENTER)."""
+		chars = _TEXT_KEYS.get(code)
+		if not chars:
+			return None
+		normal, shifted, altgr = chars
+		if self._altgr:
+			return altgr
+		return shifted if self._shift else normal
+
 	def read(self) -> list:
-		"""Neue Tasten: Buchstaben/Ziffern als Zeichen, sonst ENTER, BACK, ESC, UP, DOWN, RENAME, DELETE."""
+		"""Neue Tasten: Buchstaben/Ziffern als Zeichen, sonst ENTER, BACK, ESC, UP, DOWN, RENAME, DELETE.
+		Im Textmodus kommen Zeichen wie getippt (z. B. "a", "A", "@"); Steuertasten wie gehabt."""
 		if not self._open:
 			return []
 		self._scan()
@@ -174,7 +211,20 @@ class Keyboard:
 					if not data:
 						break
 					for _s, _us, etype, code, value in _EVENT.iter_unpack(data[:len(data) // _EVENT.size * _EVENT.size]):
-						key = _KEYS.get(code) if etype == _EV_KEY else None
+						if etype != _EV_KEY:
+							continue
+						if code in _SHIFT_CODES:
+							self._shift = value != 0
+							continue
+						if code in _ALTGR_CODES:
+							self._altgr = value != 0
+							continue
+						if self.text_mode and code in _TEXT_KEYS:
+							char = self._text_char(code) if value in (1, 2) else None
+							if char is not None:
+								keys.append(char)
+							continue                  # Zeichentaste: nie als Großbuchstabe der Namenseingabe
+						key = _KEYS.get(code)
 						if key and (value == 1 or (value == 2 and key in ("BACK", "UP", "DOWN"))):
 							keys.append(key)
 			except BlockingIOError:

@@ -240,7 +240,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
 </header>
 
 <nav class="toc" aria-label="Inhalt"><div class="scroll">
- <a href="#schnellstart">Schnellstart</a><a href="#ueberblick">Überblick</a><a href="#phasen">Spielphasen</a><a href="#taster">Taster</a><a href="#drehregler">Drehregler</a><a href="#anzeigen">Anzeigen</a><a href="#einaus">Ein &amp; Aus</a><a href="#hilfe">Hilfe</a><a href="#technik">Technik</a>
+ <a href="#schnellstart">Schnellstart</a><a href="#ueberblick">Überblick</a><a href="#phasen">Spielphasen</a><a href="#taster">Taster</a><a href="#drehregler">Drehregler</a><a href="#anzeigen">Anzeigen</a><a href="#einaus">Ein &amp; Aus</a><a href="#wlan">WLAN</a><a href="#hilfe">Hilfe</a><a href="#technik">Technik</a>
 </div></nav>
 
 <main>
@@ -317,7 +317,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
    <div><h3>Menü „Einstellungen“</h3><p>Über „Ändern“ in „Spiel Einstellung“ oder in Phase 1 den Drehregler 0,5 s halten. Aufbau wie die Übersicht: <b>Team links</b>, <b>Team rechts</b> (siehe Teamnamen), <b>Halbzeit</b> (2, 5, 7 oder 10 min), <b>Shot Clock</b> (30, 40, 50 oder 60 s), darunter die Knöpfe <b>Abbrechen</b> und <b>Übernehmen</b>. „Team links“ ist beim Öffnen markiert. Drücken öffnet den Wert, drehen ändert ihn, drücken setzt ihn – die Markierung geht dann zur nächsten Zeile. Unten angekommen ist „Übernehmen“ markiert, wenn sich etwas geändert hat, sonst „Abbrechen“. Erst <b>Übernehmen</b> setzt die Werte; danach ist in der Übersicht gleich „Übernehmen“ (Start der 1. Halbzeit) markiert. <b>Abbrechen</b>, Esc oder 30 s ohne Eingabe verwerfen alle Änderungen – neu eingetippte Teamnamen bleiben aber in der Liste. Halbzeit und Shot Clock merkt sich das Pult in <code>Einstellungen.ini</code> auf der SD-Karte: Sie gelten auch nach Strom aus für die nächsten Spiele. Die Teamnamen nicht – jedes neue Spiel beginnt mit „Team 1“ und „Team 2“.</p></div>
    <div><h3>Zeiten korrigieren</h3><p>Bei Timeout in einer Halbzeit: Drehregler drücken, eine Rastung weiter auf „Zeiten korrigieren“, drücken. Die Liste enthält Spielzeit-Minuten, Spielzeit-Sekunden, Shot Clock und die vier Strafzeiten (linkes Team zuerst). Zeile wählen, drücken, drehen ändert den Wert, drücken beendet die Änderung. Strafzeiten gehen von „--“ (keine) bis 120 s: Langsam drehen ändert in 1-s-Schritten, schnell drehen nach 5 Rastungen in 3-s-Schritten. So lässt sich eine vergessene Strafe nachtragen oder eine falsche löschen. Erst <b>Übernehmen</b> schreibt die Werte auf Tafel und Display; „Abbrechen“, 30 s ohne Eingabe oder Start der Uhr verwerfen alles. Danach meldet das Display 2 s lang „Steuerung über das Bedienpanel startet“. Bleiben höchstens so viele Sekunden Spielzeit wie die Shot Clock, zeigt sie „--“. Wird die Spielzeit darüber hinaus erhöht, zählt die Shot Clock wieder – das meldet das Display mit „Hinweis: Spielzeit wurde geändert. Dadurch wird die Shotclock wieder aktiviert“ und wartet auf OK.</p></div>
    <div><h3>Teamnamen</h3><p>1 bis 4 Buchstaben, am Ende höchstens eine Ziffer, z. B. KSVH1. Im Menü „Team links“ oder „Team rechts“ öffnen: bekannten Namen auswählen (alphabetisch sortiert) oder „Neu eingeben“. Drücken auf einen Namen zeigt <b>Übernehmen, Umbenennen, Löschen, Zurück</b>. <b>Mit USB-Tastatur</b> auf der Team-Zeile einfach lostippen (Ziffer auch über den Ziffernblock), Enter speichert, Esc bricht ab. <b>Ohne Tastatur</b>: drehen wählt das Zeichen, drücken übernimmt es, „OK“ speichert. Neue Namen landen in <code>TeamNamen.ini</code> auf der SD-Karte und bleiben dort auswählbar. Ein Name, den das andere Team schon hat, ist in der Liste durchgestrichen und lässt sich nicht übernehmen, aber umbenennen. Tastatur: F2 benennt um, Entf löscht. Trägt ein Team diesen Namen gerade, ändert er sich dort mit. Die Namen stehen nur auf dem Display am Pult, nicht auf der Tafel. (In der Demo oben sind Teamnamen nicht einstellbar.)</p></div>
-   <div><h3>Spiel Einstellung</h3><p>In Phase 1 zeigt das Display zuerst die Spielinfos. Nach 5 s ohne Eingabe – oder sofort nach einer Rastung oder einem kurzen Druck – erscheint „Spiel Einstellung“ mit Teams, Halbzeit und Shot Clock. Werte sind grün; ein Team ohne eigenen Namen („Team 1“ / „Team 2“) ist rot. Links steht <b>Ändern</b> (vorgewählt), rechts <b>Übernehmen</b>. Übernehmen startet Phase 2, Ändern öffnet das Menü; nach „Übernehmen“ oder „Abbrechen“ erscheint die Übersicht wieder. Zu Beginn jeder Halbzeit steht 2 s lang „Steuerung über das Bedienpanel startet“ mit abnehmendem Balken. Die Taster wirken sofort, beim Start der Uhr verschwindet der Hinweis.</p></div>
+   <div><h3>Spiel Einstellung</h3><p>In Phase 1 zeigt das Display zuerst die Spielinfos. Nach 5 s ohne Eingabe – oder sofort nach einer Rastung oder einem kurzen Druck – erscheint „Spiel Einstellung“ mit Teams, Halbzeit und Shot Clock. Werte sind grün; ein Team ohne eigenen Namen („Team 1“ / „Team 2“) ist rot. Links steht <b>Ändern</b> (vorgewählt), rechts <b>Übernehmen</b>. Übernehmen startet Phase 2, Ändern öffnet das Menü; nach „Übernehmen“ oder „Abbrechen“ erscheint die Übersicht wieder. Ganz unten steht die Zeile <b>General Setup</b>: Von „Ändern“ aus eine Rastung nach links markiert sie, unten steht dann der WLAN-Status (z. B. „WLAN: Vereinsheim“). Drücken öffnet das Menü <a href="#wlan">General Setup</a>. Zu Beginn jeder Halbzeit steht 2 s lang „Steuerung über das Bedienpanel startet“ mit abnehmendem Balken. Die Taster wirken sofort, beim Start der Uhr verschwindet der Hinweis.</p></div>
    <div><h3>Phase wechseln</h3><p>Das Auswahlfenster trägt den Namen der aktuellen Phase. Oben steht „Abbrechen“ und ist vorgewählt – ein versehentlicher Doppeldruck ändert nichts. Darunter folgen in den Halbzeiten „Zeiten korrigieren“ (siehe unten), in der Pause „Spielrichtung wechseln“ (nochmal wählen wechselt zurück; danach bleibt das Fenster offen und „Springe: 2. Halbzeit“ ist markiert), dann „Zurück: …“ zur vorigen Phase und ganz unten „Springe: …“ zur nächsten. In der 1. Halbzeit heißt der Rückweg „Zurück: Einstellungen“, beim Spielende der Vorwärtsweg „Springe: Neues Spiel“. Wer in eine Halbzeit zurückkehrt, bekommt ihre alte Restzeit und Shot Clock wieder. Nach 10 s ohne Eingabe schließt sich das Fenster.</p></div>
   </div>
  </div>
@@ -357,6 +357,23 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
  </div>
 </section>
 
+<section class="band" id="wlan" style="background:var(--card)">
+ <div class="wrap">
+  <h2>General Setup: WLAN und Internet</h2>
+  <p>Das Pult kann sich mit einem WLAN verbinden, zum Beispiel mit dem Hotspot eines Handys oder dem WLAN im Vereinsheim. Das braucht es fürs Internet (später für die Turniersoftware). Die Tafel hängt weiter am Kabel – sie läuft auch ganz ohne WLAN.</p>
+  <div class="grid2">
+   <div><h3>Menü öffnen</h3><p>In Phase 1 in „Spiel Einstellung“ die unterste Zeile <b>General Setup</b> wählen (von „Ändern“ eine Rastung nach links) und drücken. Darin steht <b>WLAN-Setup</b> mit dem aktuellen Netz und <b>Zurück</b>. Drehen wählt, drücken öffnet; USB-Tastatur: Pfeile, Enter, Esc = zurück. 30 s ohne Eingabe schließen das Menü.</p></div>
+   <div><h3>WLAN-Setup</h3><p><b>WLAN</b> Ein/Aus · <b>Verbindung</b>: verbundenes Netz, drücken bietet „Trennen“ · <b>Internet testen</b> · <b>Netz suchen</b> · <b>Gespeicherte Netze</b> (Anzahl) · <b>Anderes Netz</b> · <b>Zurück</b>. Unten steht der Status, etwa „Vereinsheim 192.168.1.197 52 %“, oder was gerade passiert.</p></div>
+   <div><h3>Netz verbinden</h3><p><b>Netz suchen</b> listet die Netze in Reichweite, das stärkste oben. „✓“ = gespeichert, „offen“ = ohne Kennwort. Ein neues Netz wählen, Kennwort eingeben – „Verbinde mit … bitte warten“, danach „Verbunden mit …“ oder z. B. „Nicht verbunden – Kennwort falsch“, mit OK bestätigen. Bei einem gespeicherten Netz: <b>Verbinden</b>, <b>Neues Kennwort</b>, <b>Löschen</b>. Firmen-WLAN mit Benutzername und WEP werden nicht unterstützt. <b>Anderes Netz</b> ist für versteckte Netze: Name eingeben, Sicherheit wählen (WPA2/WPA3, nur WPA3, offen), Kennwort eingeben.</p></div>
+   <div><h3>Kennwort eingeben</h3><p>Der Text ist sichtbar, Leerzeichen erscheinen als „·“, daneben die Länge (z. B. 9/63). Drehen wählt, drücken übernimmt: zuerst <b>OK</b>, dann die Zeichengruppen <b>→ ABC</b>, <b>→ 123</b>, <b>→ #+=</b>, danach die Zeichen der Gruppe, am Ende <b>LÖSCHEN</b> und <b>ABBRECHEN</b>. Nach einem Zeichen bleibt die Auswahl darauf stehen. Mit <b>USB-Tastatur</b> einfach tippen (deutsche Belegung, Umschalt und AltGr, z. B. AltGr+Q = @), Enter = fertig, Rücktaste = löschen, Esc = abbrechen. Ein WLAN-Kennwort hat 8 bis 63 Zeichen.</p></div>
+   <div><h3>Automatisch verbinden</h3><p>Gespeicherte Netze verbindet das Pult von selbst – nach dem Einschalten und wenn die Verbindung abreißt (z. B. Hotspot kurz aus), das zuletzt benutzte zuerst. Solange das WLAN-Setup offen ist, wartet es damit.</p></div>
+   <div><h3>Internet testen</h3><p>Schickt dreimal einen Ping an 8.8.8.8. Ergebnis mit OK: „Internet OK – 3/3 Antworten, 21 ms – über WLAN“ (oder „über Kabel“), sonst „Kein Internet“. Gibt es beides, geht das Internet über WLAN.</p></div>
+   <div><h3>Kennwörter</h3><p>Die Kennwörter stehen verschlüsselt in <code>WLAN_Netze.dat</code> auf der SD-Karte, passend nur zu diesem Pi. Wer nur die SD-Karte hat, liest sie nicht im Klartext; einen Sicherheitschip hat der Pi aber nicht. Die Datei kommt nicht ins Git. Auf einem anderen Pi müssen die Netze neu eingegeben werden.</p></div>
+   <div><h3>Am Turnierort</h3><p>Ohne Hausnetz gibt es am Switch keinen Router. Das Pult hat deshalb eine feste Adresse am Kabel (192.168.1.226) und erreicht die Tafel trotzdem. Internet kommt dann über WLAN, z. B. vom Handy-Hotspot: einmal im WLAN-Setup verbinden, danach geht es von selbst.</p></div>
+  </div>
+ </div>
+</section>
+
 <section class="band help" id="hilfe">
  <div class="wrap">
   <h2>Hilfe: Was tun, wenn …</h2>
@@ -379,6 +396,9 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
     <h3>Einrichtungsmenü</h3>
     <p>Schritte einzeln oder alles für einen neuen Pi, Taster erkennen, Status, Neustart, Herunterfahren.</p>
     <div class="cmd"><code>ssh -t polo@192.168.1.226 sudo ~/setup.sh</code><button data-copy>Kopieren</button></div>
+    <h3>Netzwerk einrichten</h3>
+    <p>Einmalig auf einem neuen Pi (Teil von „Alles“): erlaubt dem Pult das WLAN-Setup, setzt das WLAN-Land DE, schaltet WLAN ein und gibt dem Kabel die feste Adresse 192.168.1.226. Diese Adresse im Router nicht an andere Geräte vergeben.</p>
+    <div class="cmd"><code>ssh -t polo@192.168.1.226 sudo ~/setup.sh network</code><button data-copy>Kopieren</button></div>
     <h3>Taster neu erkennen</h3>
     <p>Nach einer Umverdrahtung. RESET vorher auf Schlaf. Das Skript fragt jeden Taster ab und speichert die Belegung.</p>
     <div class="cmd"><code>ssh -t polo@192.168.1.226 python3 ~/tasten_finden.py</code><button data-copy>Kopieren</button></div>
@@ -391,13 +411,19 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
     <p>Stufe 0–9, Standard 4. RESET auf Schlaf, Software von Hand starten (verhält sich wie im Betrieb) und im Terminal eingeben:</p>
     <div class="cmd"><code>ssh -t polo@192.168.1.226 python3 ~/Bedienpult1.py</code><button data-copy>Kopieren</button></div>
     <div class="cmd"><code>LED_bright 4</code><button data-copy>Kopieren</button></div>
+    <h3>WLAN per Terminal</h3>
+    <p>Status, Suche, gespeicherte Netze (ohne Kennwörter), Internet-Test; <code>connect "Name"</code> fragt das Kennwort ab, <code>forget "Name"</code> löscht ein Netz.</p>
+    <div class="cmd"><code>ssh polo@192.168.1.226 python3 ~/wlan.py status</code><button data-copy>Kopieren</button></div>
+    <div class="cmd"><code>ssh polo@192.168.1.226 python3 ~/wlan.py scan</code><button data-copy>Kopieren</button></div>
+    <div class="cmd"><code>ssh polo@192.168.1.226 python3 ~/wlan.py ping</code><button data-copy>Kopieren</button></div>
    </div>
   </div>
   <div class="scroll">
   <table class="stack">
    <thead><tr><th>Gerät</th><th>Adresse</th><th>Hinweis</th></tr></thead>
    <tbody>
-    <tr><td>Bedienpult (Raspberry Pi Zero W)</td><td>192.168.1.226</td><td>Software in /home/polo, Dienst watchdog.service</td></tr>
+    <tr><td>Bedienpult (Raspberry Pi Zero W)</td><td>192.168.1.226</td><td>Kabel, feste Adresse; Software in /home/polo, Dienst watchdog.service</td></tr>
+    <tr><td>Bedienpult über WLAN</td><td>je nach Netz</td><td>steht im WLAN-Setup und in <code>wlan.py status</code>; Internet läuft bevorzugt über WLAN</td></tr>
     <tr><td>Anzeigetafel (RP2350 mit W5500)</td><td>192.168.1.51</td><td>empfängt UDP auf Port 5005 (Broadcast 192.168.1.255)</td></tr>
     <tr><td>Taster-Expander</td><td>I2C 0x27</td><td>Port A Taster, Port B Taster-LEDs; Phasen-LEDs optional auf 0x26</td></tr>
    </tbody>
@@ -649,6 +675,9 @@ const FAQ = [
  ['Ein/Aus','Status-LED blinkt dauerhaft','<p>Der Pi startet noch – oder die Software startet nicht. Nach mehr als zwei Minuten: Strom aus und ein, dann im Einrichtungsmenü „Status“ ansehen.</p>','status led boot'],
  ['Spielstand','Spielstand nach Neustart verloren?','<p>Beim Schlafzustand und beim Neustart der Software bleibt der Spielstand erhalten: Die Frage „Spiel übernehmen?“ mit JA bestätigen, die Uhr steht danach. Nach einem beendeten Spiel kommt die Frage nicht. Nach einem <b>Stromausfall</b> ist er weg – er liegt nur im Arbeitsspeicher.</p>','speichern verlust'],
  ['Spielstand','Tore eintragen','<p>Für Tore gibt es am Pult zurzeit <b>keinen Taster</b>. Die Funktion ist in der Software vorhanden und wird einem Taster zugeordnet, sobald einer verdrahtet ist.</p>','tor goal'],
+ ['WLAN','WLAN verbindet nicht („Kennwort falsch“)','<ol><li>Kennwort prüfen – Groß- und Kleinschreibung zählen. Im WLAN-Setup das Netz wählen, „Neues Kennwort“.</li><li>Beim Handy-Hotspot: Hotspot eingeschaltet und das Handy in der Nähe?</li><li>Das Pult kann nur 2,4-GHz-WLAN. Beim Handy-Hotspot ggf. „2,4 GHz“ bzw. „Kompatibilität maximieren“ einschalten.</li></ol>','wlan kennwort passwort hotspot'],
+ ['WLAN','Kein Internet, obwohl WLAN verbunden','<p>Im WLAN-Setup „Internet testen“. „Kein Internet“ heißt: Das Netz selbst hat kein Internet (Hotspot ohne mobile Daten, Gäste-WLAN mit Anmeldeseite). Anderes Netz wählen. Die Tafel läuft davon unabhängig weiter.</p>','internet ping offline'],
+ ['WLAN','„Netz suchen“ findet nichts','<ol><li>„WLAN“ im WLAN-Setup auf „Ein“?</li><li>Ein verstecktes Netz erscheint nicht in der Liste: „Anderes Netz“ wählen und den Namen eingeben.</li><li>Steht „Keine Berechtigung“: im Einrichtungsmenü den Schritt <b>network</b> ausführen.</li></ol>','wlan suche scan'],
  ['Technik','Nach einem Update zeigt die Tafel nichts mehr an','<p>Ändert sich das Datenformat, müssen Pult und Tafel gemeinsam aktualisiert werden. Die neue Firmware (<code>rp2350_scoreboard.uf2</code>) auf den RP2350 spielen.</p>','firmware pico flash uf2'],
  ['Technik','Neue Dateien auf dem Pult wurden überschrieben','<p>Der Schritt „software“ holt den Stand von GitHub. Vorher fragt er, wenn Dateien abweichen – mit „Nein“ bleibt alles. Überschriebene Dateien liegen in <code>~/backup/</code>.</p>','setup github backup']];
 const cats = [...new Set(FAQ.map(f=>f[0]))];

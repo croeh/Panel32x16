@@ -115,6 +115,8 @@ from scoreboard_udp import start_for_controller  #Es werden UDP daten an das Pan
 
 from simulation import SimulationRunner
 from teamnamen import Keyboard, LETTERS, NameEditor, NameStore, is_valid
+from wlan import WlanManager          # WLAN im Hintergrund, verbindet gespeicherte Netze selbst
+from general_setup import GeneralSetupMenu
 
 
 
@@ -527,8 +529,8 @@ class TimeCorrection:
 class PhaseSelector:
 	"""Wechselt die Spielphase über ein Auswahlfenster. Eine Rastung oder ein kurzer Druck öffnet es,
 	"Abbrechen" steht oben und ist vorgewählt: Drehen wählt, Drücken bestätigt. Versehentliches Drehen ändert nichts.
-	In Phase 1 erscheint stattdessen die Übersicht "Spiel Einstellung" mit den Buttons Ändern und Übernehmen,
-	nach SUMMARY_AFTER_SEC ohne Eingabe auch von selbst.
+	In Phase 1 erscheint stattdessen die Übersicht "Spiel Einstellung" mit den Buttons Ändern und Übernehmen
+	und darüber der Zeile "General Setup" (z. B. WLAN), nach SUMMARY_AFTER_SEC ohne Eingabe auch von selbst.
 	Vor dem Löschen eines laufenden Spiels wird nachgefragt."""
 
 	BACK_NAMES = {**PHASE_NAMES, PHASE_PREP: "Einstellungen"}   # Phase 1 heißt im Fenster nach der Übersicht
@@ -542,8 +544,10 @@ class PhaseSelector:
 		self.index = 0
 		self._last_input = 0.0
 		self.summary = False             # True = Übersicht "Spiel Einstellung" wird gezeigt
-		self.summary_change = True       # darin gewählt: True = Ändern (links), False = Übernehmen (rechts)
+		self.summary_button = SUMMARY_CHANGE   # darin gewählt: Zeile General Setup / Ändern / Übernehmen
 		self.menu_requested = False      # True = "Ändern" gedrückt, Hauptschleife öffnet das Menü
+		self.setup_requested = False     # True = "General Setup" gedrückt, Hauptschleife öffnet es
+		self.setup_info = lambda: ""     # Wert der Zeile General Setup (WLAN-Status), setzt die Hauptschleife
 		self.correction = None           # offenes Menü "Zeiten korrigieren"
 		self.notice = False              # Auswahlfenster ist ein Hinweis mit OK
 		self.notice_lines = ()
@@ -551,9 +555,9 @@ class PhaseSelector:
 		self.back_to_panel = False       # True = Korrektur beendet, Hauptschleife zeigt den Bedienpanel-Hinweis
 		self.blocked = False             # True = bedient, obwohl gesperrt (Uhr läuft)
 
-	def show_summary(self, change: bool = True):
-		"""change = True: "Ändern" vorgewählt, False: "Übernehmen" (nach übernommenen Einstellungen)."""
-		self.summary, self.summary_change = True, change
+	def show_summary(self, button: int = None):
+		"""button: Vorauswahl (SUMMARY_SETUP = Zeile General Setup, SUMMARY_CHANGE, SUMMARY_APPLY), Standard "Ändern"."""
+		self.summary, self.summary_button = True, SUMMARY_CHANGE if button is None else button
 
 	def touch(self):
 		"""Eingabe außerhalb des Auswahlfensters (Menü, Frage nach dem letzten Spiel): Wartezeit neu starten."""
@@ -614,12 +618,14 @@ class PhaseSelector:
 		if not enabled:
 			self.close()
 		elif self.summary:
-			if steps:
-				self.summary_change = steps < 0   # links "Ändern", rechts "Übernehmen"
+			if steps:                         # links herum: General Setup, Ändern, Übernehmen
+				self.summary_button = max(SUMMARY_SETUP, min(SUMMARY_APPLY, self.summary_button + steps))
 			if pressed:
 				self.summary = False
-				if self.summary_change:
+				if self.summary_button == SUMMARY_CHANGE:
 					self.menu_requested = True
+				elif self.summary_button == SUMMARY_SETUP:
+					self.setup_requested = True
 				else:
 					c.set_phase(PHASE_FIRST_HALF, "Drehgeber, bestätigt")
 		elif self.correction is not None:
@@ -655,7 +661,7 @@ class PhaseSelector:
 	def view(self):
 		"""Inhalt für DisplayManager.render_menu, None = nichts offen."""
 		if self.summary:
-			return summary_view(self.c, self.summary_change)
+			return summary_view(self.c, self.summary_button, self.setup_info())
 		if self.correction is not None:
 			return self.correction.view()
 		if self.options and self.notice:
@@ -1003,15 +1009,24 @@ class SettingsMenu:
 GOOD = "#22dd44"   # Grün für eingestellte Werte (PIL-"green" ist auf dem Display zu dunkel)
 
 
-def summary_view(controller, change: bool):
+# Auswahl in der Übersicht, links herum: Zeile "General Setup", Knopf Ändern, Knopf Übernehmen
+SUMMARY_SETUP, SUMMARY_CHANGE, SUMMARY_APPLY = 0, 1, 2
+SUMMARY_BUTTONS = ("Ändern", "Übernehmen")
+SUMMARY_HINTS = ("WLAN: {} - weitere Einstellungen", "Einstellungen ändern", "weiter zur 1. Halbzeit")
+
+
+def summary_view(controller, button: int, setup_info: str = ""):
 	"""Übersicht "Spiel Einstellung" vor der 1. Halbzeit (siehe PhaseSelector.summary).
-	Werte grün; ein Team ohne eigenen Namen ("Team 1" / "Team 2") rot, damit es auffällt."""
+	Werte grün; ein Team ohne eigenen Namen ("Team 1" / "Team 2") rot, damit es auffällt.
+	Ganz unten die Zeile "General Setup"; ist sie gewählt, steht der WLAN-Status im Hinweis."""
 	c = controller
 	rows = [(side, c.team_name(t), False, GOOD if (c.name1, c.name2)[t - 1] else "red")
 			for side, t in (("Team links", 1), ("Team rechts", 2))]   # 1. Halbzeit: Seiten normal
 	rows += [(label, f"{c.settings[key]} {unit}", False, GOOD) for key, label, _c, _d, unit in SETTINGS]
-	return ("summary", "Spiel Einstellung", tuple(rows), 0 if change else 1, ("Ändern", "Übernehmen"),
-			"Einstellungen ändern" if change else "weiter zur 1. Halbzeit")
+	rows.append(("General Setup", ""))
+	on_setup = button == SUMMARY_SETUP
+	return ("summary", "Spiel Einstellung", tuple(rows), None if on_setup else button - SUMMARY_CHANGE,
+			SUMMARY_BUTTONS, SUMMARY_HINTS[button].format(setup_info), len(rows) - 1 if on_setup else None, False)
 
 
 class ScoreboardController:
@@ -1410,6 +1425,7 @@ class DisplayManager:
 		("list", Titel, Zeilen, gewählte Zeile oder None, wird geändert?, Hinweis) oder
 		("summary", Titel, Zeilen, gewählter Button, Buttons, Hinweis[, gewählte Zeile, wird geändert?]) oder
 		("edit", Titel, Text, gewähltes Zeichen, Hinweis, Hinweis, Fehler?) oder
+		("textedit", Titel, Text, gewählte Auswahl, Zeichengruppe, Zähler, Hinweis, Hinweis, Fehler?) oder
 		("hint", Titel, Zeilen, Balkenstufe 1..PANEL_HINT_STEPS) oder
 		("notice", Titel, Zeilen, Button) - Hinweis, der mit dem Button quittiert wird.
 		Eine Zeile ist (Text, Wert) oder (Text, Wert, durchgestrichen?[, Farbe des Werts])."""
@@ -1432,6 +1448,27 @@ class DisplayManager:
 							  fill="white", font=self.font_mid)
 				draw.rectangle((20, 170, 300, 194), outline="yellow", width=2)
 				draw.rectangle((24, 174, 24 + 272 * level // PANEL_HINT_STEPS, 190), fill="yellow")
+				return
+			if menu[0] == "textedit":
+				# Freier Text (WLAN): bis zu drei Zeilen, bei längerem Text die letzten drei
+				_kind, _title, text, choice, group, counter, hint, hint2, error = menu
+				font = self.font_mid
+				lines, line = [], ""
+				for ch in text + "_":
+					if draw.textlength(line + ch, font=font) > 296:
+						lines.append(line)
+						line = ""
+					line += ch
+				lines.append(line)
+				for i, part in enumerate(lines[-3:]):
+					draw.text((12, 46 + i * 26), part, fill="yellow", font=font)
+				draw.rectangle((8, 128, 312, 166), outline="yellow", width=2)
+				draw.text((18, 134), group, fill="white", font=font)
+				draw.text((26 + draw.textlength(group, font=font), 141), counter, fill="gray", font=self.font_small)
+				value = f"< {choice} >"
+				draw.text((302 - draw.textlength(value, font=font), 134), value, fill="yellow", font=font)
+				draw.text((15, 190), hint, fill="white", font=self.font_small)
+				draw.text((15, 212), hint2, fill="red" if error else "white", font=self.font_small)
 				return
 			if menu[0] == "edit":
 				_kind, _title, text, char, hint, hint2, error = menu
@@ -1461,20 +1498,27 @@ class DisplayManager:
 							  fill="black" if on else "yellow", font=font)
 					x += w + 8
 				selected, editing = (menu[6], menu[7]) if len(menu) > 6 else (None, False)
+			pitch = 27 if menu[0] == "summary" and len(rows) > 4 else 34   # über den Knöpfen ist nur Platz für 4 x 34
 			for i, (label, value, *extra) in enumerate(rows):
 				struck = extra[:1]                   # Zeile durchgestrichen?
-				y = 45 + i * 34
+				y = 45 + i * pitch
 				active = i == selected
 				if active:
-					draw.rectangle((8, y - 2, 312, y + 29), fill="black" if editing else "yellow", outline="yellow", width=2)
+					draw.rectangle((8, y - 2, 312, y + min(29, pitch - 4)), fill="black" if editing else "yellow", outline="yellow", width=2)
 				color = "white" if not active else ("yellow" if editing else "black")
 				value_color = extra[1] if len(extra) > 1 and not active else color
 				if any(struck):
 					color = "black" if active else "gray"
+				value_w = draw.textlength(value, font=self.font_mid)
+				room = 302 - value_w - (12 if value else 0) - 18     # Text darf den Wert nicht überdecken
+				if draw.textlength(label, font=self.font_mid) > room:
+					while label and draw.textlength(label + "\u2026", font=self.font_mid) > room:
+						label = label[:-1]
+					label += "\u2026"
 				draw.text((18, y), label, fill=color, font=self.font_mid)
 				if any(struck):
 					draw.line((14, y + 14, 22 + draw.textlength(label, font=self.font_mid), y + 14), fill=color, width=3)
-				draw.text((302 - draw.textlength(value, font=self.font_mid), y), value, fill=value_color, font=self.font_mid)
+				draw.text((302 - value_w, y), value, fill=value_color, font=self.font_mid)
 			lines = hint.split("\n")
 			for i, line in enumerate(lines):
 				draw.text((15, 219 - 18 * (len(lines) - 1 - i)), line, fill="white", font=self.font_small)
@@ -1705,6 +1749,9 @@ def main(sim_file=None):
 	last_saved_state = controller.state_dict()
 	selector = PhaseSelector(controller)
 	menu = SettingsMenu(controller)
+	wlan = WlanManager()                  # startet sofort; verbindet gespeicherte Netze automatisch
+	setup_menu = GeneralSetupMenu(wlan, menu.keyboard)   # eine Tastatur für beide Menüs
+	selector.setup_info = setup_menu.status_text           # WLAN-Status in der Zeile "General Setup"
 	shutdown_requested = False
 
 	# Simulation (optional) vorbereiten - lädt Config/Events und überschreibt Spielzeit
@@ -1758,7 +1805,7 @@ def main(sim_file=None):
 			# 3b. Drehgeber: Menü, Phase wechseln und Rückfragen (nicht in der Simulation, nicht bei laufender Uhr)
 			steps, pressed = encoder.take()
 			encoder_enabled = not controller.simulation_active and not controller.is_running
-			if (resume is not None and resume.active) or menu.active:
+			if (resume is not None and resume.active) or menu.active or setup_menu.active:
 				selector.touch()            # Phase 1: Übersicht erst 5 s nach der letzten Eingabe
 			if resume is not None and resume.active:
 				if resume.update(steps, pressed):
@@ -1767,7 +1814,12 @@ def main(sim_file=None):
 			elif menu.active:
 				menu.update(steps, pressed)
 				if not menu.active and menu.closed_by in ("Übernehmen", "Abbrechen") and controller.phase == PHASE_PREP:
-					selector.show_summary(change=menu.closed_by == "Abbrechen")   # übernommen: Start ist vorgewählt
+					# übernommen: Start ist vorgewählt
+					selector.show_summary(SUMMARY_CHANGE if menu.closed_by == "Abbrechen" else SUMMARY_APPLY)
+			elif setup_menu.active:
+				setup_menu.update(steps, pressed)
+				if not setup_menu.active and setup_menu.closed_by == "Zurück" and controller.phase == PHASE_PREP:
+					selector.show_summary(SUMMARY_SETUP)
 			elif controller.phase == PHASE_PREP and encoder_enabled \
 					and MENU_HOLD_SEC <= encoder.held_seconds() < SHUTDOWN_COUNTDOWN_AFTER_SEC:
 				encoder.consume()           # das Loslassen soll im Menü nichts auswählen
@@ -1782,6 +1834,9 @@ def main(sim_file=None):
 				if selector.menu_requested:
 					selector.menu_requested = False
 					menu.open()
+				if selector.setup_requested:
+					selector.setup_requested = False
+					setup_menu.open()
 			if selector.blocked and not controller.simulation_active:
 				now = time.monotonic()
 				if pressed:
@@ -1825,6 +1880,8 @@ def main(sim_file=None):
 			if held >= SHUTDOWN_COUNTDOWN_AFTER_SEC:
 				if menu.active:
 					menu.close("Herunterfahren")
+				if setup_menu.active:
+					setup_menu.close("Herunterfahren")
 				selector.close()
 				locked_hint_until = panel_hint_until = 0.0   # Countdown nicht verdecken
 				rest = int(SHUTDOWN_HOLD_SEC - held) + 1
@@ -1835,7 +1892,7 @@ def main(sim_file=None):
 			now = time.monotonic()
 			if not controller.is_running:
 				locked_hint_until = 0.0     # Timeout gedrückt: Hinweis sofort weg
-			display_thread.menu = (menu.view() or selector.view() or locked_hint_view(locked_hint_until - now)
+			display_thread.menu = (menu.view() or setup_menu.view() or selector.view() or locked_hint_view(locked_hint_until - now)
 								   or panel_hint_view(panel_hint_until - now))
 
 			time.sleep(0.02)
@@ -1849,6 +1906,7 @@ def main(sim_file=None):
 		phase_leds.show(0)           # Phasen-LEDs aus
 		panel.off()                  # Taster-LEDs aus
 		menu.keyboard.close()
+		wlan.stop()
 		encoder.close()
 		GPIO.cleanup()
 		print("GPIOs freigegeben.")

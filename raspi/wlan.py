@@ -13,7 +13,7 @@ wlan.py - WLAN-Steuerung des Bedienpults über den NetworkManager (nmcli).
 - Rechte: polkit-Regel aus setup.sh (Schritt network).
 
 Test von der Kommandozeile (per ssh):
-  python3 wlan.py status | scan | list
+  python3 wlan.py status | scan | list | ping
   python3 wlan.py connect "<SSID>" [--hidden]      Kennwort wird abgefragt
   python3 wlan.py forget "<SSID>"
   python3 wlan.py auto                             Manager laufen lassen (Strg+C beendet)
@@ -21,6 +21,7 @@ Test von der Kommandozeile (per ssh):
 
 import os
 import queue
+import shutil
 import subprocess
 import tempfile
 import threading
@@ -36,6 +37,8 @@ AUTO_CONNECT_WAIT_SEC = 20     # automatisches Neuverbinden
 STATUS_EVERY_SEC = 5
 AUTO_EVERY_SEC = 20
 AUTO_RETRY_SEC = 60            # ein Netz, das gerade nicht ging, so lange nicht automatisch probieren
+PING_HOST = "8.8.8.8"          # Internet-Test im WLAN-Setup
+PING_COUNT = 3
 
 # Sicherheit laut Suchliste -> key-mgmt im Profil ("" = offen, None = nicht unterstützt)
 OPEN, PSK, SAE, OWE = "", "wpa-psk", "sae", "owe"
@@ -218,6 +221,31 @@ def disconnect():
 	nmcli("device", "disconnect", IFACE, check=False)
 
 
+def ping_test(host: str = PING_HOST, count: int = PING_COUNT) -> dict:
+	"""Internet-Test: {"ok", "received", "count", "avg_ms", "dev"}; dev = Schnittstelle der Route (wlan0/eth0)."""
+	result = {"ok": False, "received": 0, "count": count, "avg_ms": None, "dev": ""}
+	try:
+		route = subprocess.run(["ip", "route", "get", host], capture_output=True, text=True, timeout=5).stdout.split()
+		if "dev" in route:
+			result["dev"] = route[route.index("dev") + 1]
+		r = subprocess.run(["ping", "-c", str(count), "-W", "2", "-q", host],
+						   capture_output=True, text=True, timeout=count * 3 + 5)
+	except (OSError, subprocess.TimeoutExpired):
+		return result
+	for line in r.stdout.splitlines():
+		if "received" in line:                 # "3 packets transmitted, 3 received, 0% packet loss ..."
+			for part in line.split(","):
+				if part.strip().endswith("received"):
+					result["received"] = int(part.split()[0])
+		if line.startswith("rtt") or line.startswith("round-trip"):   # "rtt min/avg/max/mdev = 9.1/10.2/..."
+			try:
+				result["avg_ms"] = round(float(line.split("=")[1].split("/")[1]))
+			except (IndexError, ValueError):
+				pass
+	result["ok"] = result["received"] > 0
+	return result
+
+
 # --- Manager -------------------------------------------------------------------------------------
 
 class WlanManager:
@@ -234,45 +262,75 @@ class WlanManager:
 		self.busy = ""                 # Text der laufenden Aktion, "" = frei
 		self.message = ""              # Ergebnis der letzten Aktion
 		self.message_ok = True
+		self.message_at = 0.0          # wann message gesetzt wurde (Anzeige nur kurz danach)
+		self.last_connect = None       # (erfolgreich?, SSID, Grund) des letzten Verbindens
+		self._saved = []               # SSIDs aus WLAN_Netze.dat (der Thread hält die Liste aktuell)
+		self.last_ping = None          # Ergebnis von ping_test() des letzten Internet-Tests
 		self._jobs = queue.Queue()
 		self._failed = {}              # SSID -> Zeitpunkt des letzten erfolglosen Auto-Versuchs
 		self._next_status = 0.0
 		self._next_auto = time.monotonic() + 3
 		self._stop = threading.Event()
+		self.available = shutil.which("nmcli") is not None   # am Mac (Simulation) ohne NetworkManager: aus
 		self._thread = threading.Thread(target=self._run, name="wlan", daemon=True)
-		self._thread.start()
+		if self.available:
+			self._thread.start()
+		else:
+			self.message, self.message_ok = "kein NetworkManager", False
+
+	@property
+	def idle(self) -> bool:
+		"""Alle angeforderten Aktionen erledigt (das Menü wartet darauf nach "Verbinden")."""
+		return self._jobs.unfinished_tasks == 0
 
 	# --- Aufrufe aus der Anzeige (kehren sofort zurück) ---
 	def request_scan(self):
-		self._jobs.put(("scan",))
+		if self.available:
+			self._jobs.put(("scan",))
 
 	def request_connect(self, ssid: str, password: str = "", security: str = "", hidden: bool = False):
-		self._jobs.put(("connect", ssid, password, security, hidden))
+		if self.available:
+			self._jobs.put(("connect", ssid, password, security, hidden))
 
 	def request_connect_saved(self, ssid: str):
-		self._jobs.put(("connect_saved", ssid))
+		if self.available:
+			self._jobs.put(("connect_saved", ssid))
 
 	def request_forget(self, ssid: str):
-		self._jobs.put(("forget", ssid))
+		if self.available:
+			self._jobs.put(("forget", ssid))
 
 	def request_disconnect(self):
-		self._jobs.put(("disconnect",))
+		if self.available:
+			self._jobs.put(("disconnect",))
+
+	def request_ping(self):
+		if self.available:
+			self._jobs.put(("ping",))
 
 	def request_enable(self, on: bool):
-		self._jobs.put(("enable", on))
+		if self.available:
+			self._jobs.put(("enable", on))
 
 	def wait_idle(self):
 		"""Wartet, bis alle angeforderten Aktionen erledigt sind (nur für Tests/Kommandozeile)."""
-		self._jobs.join()
+		if self.available:
+			self._jobs.join()
 
 	def saved_ssids(self) -> list:
-		return [n["ssid"] for n in self.store.load()]
+		"""Gespeicherte Netze, zuletzt benutztes zuerst. Aus dem Zwischenspeicher: die Anzeige fragt
+		das sehr oft ab, Entschlüsseln bei jedem Bild wäre auf dem Pi Zero zu langsam."""
+		return list(self._saved)
+
+	def _reload_saved(self):
+		self._saved = [n["ssid"] for n in self.store.load()]
 
 	def stop(self):
 		self._stop.set()
 
 	# --- Thread ---
 	def _run(self):
+		self._reload_saved()
 		try:
 			self._cleanup_profiles()
 		except NmcliError as e:
@@ -303,7 +361,7 @@ class WlanManager:
 				self.busy = ""
 
 	def _result(self, ok: bool, text: str):
-		self.message_ok, self.message = ok, text
+		self.message_ok, self.message, self.message_at = ok, text, time.monotonic()
 		print(f"[WLAN] {text}")
 
 	def _refresh(self):
@@ -341,6 +399,7 @@ class WlanManager:
 				disconnect()
 			delete_profile(ssid)
 			self.store.remove(ssid)
+			self._reload_saved()
 			for n in self.networks:
 				if n["ssid"] == ssid:
 					n["saved"] = False
@@ -352,6 +411,12 @@ class WlanManager:
 			self._next_auto = time.monotonic() + 10 * AUTO_EVERY_SEC   # nicht sofort wieder verbinden
 			self._result(True, "WLAN getrennt")
 			self._refresh()
+		elif kind == "ping":
+			self.busy = f"Teste Internet ({PING_HOST}) ..."
+			self.last_ping = ping_test()
+			p = self.last_ping
+			self._result(p["ok"], f"Internet {'OK' if p['ok'] else 'nicht erreichbar'}: "
+								  f"{p['received']}/{p['count']} Antworten")
 		elif kind == "enable":
 			self.busy = "WLAN ein ..." if job[1] else "WLAN aus ..."
 			set_radio(job[1])
@@ -372,14 +437,18 @@ class WlanManager:
 					delete_profile(ssid)
 				except NmcliError:
 					pass
-			self._result(False, f"{ssid}: {friendly_error(str(e))}")
+			reason = friendly_error(str(e))
+			self.last_connect = (False, ssid, reason)
+			self._result(False, f"{ssid}: {reason}")
 			self._refresh()
 			return False
 		if save:
 			self.store.put(ssid, password, security, hidden)
 		else:
 			self.store.touch(ssid)
+		self._reload_saved()
 		self._failed.pop(ssid, None)
+		self.last_connect = (True, ssid, "")
 		self._result(True, f"Verbunden mit {ssid}")
 		self._refresh()
 		return True
@@ -408,10 +477,15 @@ class WlanManager:
 			self._failed[ssid] = time.monotonic()
 
 	def _cleanup_profiles(self):
-		"""Profile mit unserem Präfix, die nicht (mehr) in WLAN_Netze.dat stehen, löschen."""
+		"""Profile mit unserem Präfix, die nicht (mehr) in WLAN_Netze.dat stehen, löschen.
+		Nur wenn die Datei existiert (sonst z. B. ein Testlauf in einem anderen Ordner) und nie das
+		gerade aktive Profil - das würde eine laufende Verbindung trennen."""
+		if not os.path.exists(self.store.path):
+			return
 		saved = {profile_name(s) for s in self.saved_ssids()}
+		active = nmcli("-g", "GENERAL.CONNECTION", "device", "show", IFACE, check=False).strip().replace("\\:", ":")
 		for name in our_profiles():
-			if name not in saved:
+			if name not in saved and name != active:
 				nmcli("connection", "delete", name, check=False)
 				print(f"[WLAN] Verwaistes Profil gelöscht: {name}")
 
@@ -426,6 +500,8 @@ def _main(argv):
 	elif cmd == "scan":
 		for n in scan():
 			print(f"{'*' if n['in_use'] else ' '} {n['ssid']:32} {n['signal']:3}%  {n['security'] or 'offen'}")
+	elif cmd == "ping":
+		print(ping_test())
 	elif cmd == "list":
 		os.execvp("python3", ["python3", os.path.join(os.path.dirname(os.path.abspath(__file__)), "wlan_store.py")])
 	elif cmd == "connect" and len(argv) > 2:
