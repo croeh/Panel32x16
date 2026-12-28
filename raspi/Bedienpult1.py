@@ -558,10 +558,10 @@ class PhaseSelector:
 	-> 1. Halbzeit und darüber der Zeile "General Setup" (z. B. WLAN), nach SUMMARY_AFTER_SEC auch von selbst.
 	HALF_END_MENU_SEC nach Ablauf der 1. Halbzeit beginnt die Halbzeitpause, nach Ablauf der 2. Halbzeit
 	öffnet ihr Menü - nur einmal und erst wieder, wenn die Uhr inzwischen gelaufen ist.
-	Vor "Spiel abbrechen" und "Spiel beenden" wird nachgefragt."""
+	Vor "Spiel abbrechen", "Spiel beenden" und "<- Einstellungen" im laufenden Spiel wird nachgefragt."""
 
 	SWAP, CANCEL, RESET, CORRECT = "swap", "cancel", "reset", "correct"   # Aktionen neben den Phasennummern
-	ASK_ABORT, ASK_END, NO, SETUP = "ask_abort", "ask_end", "no", "setup"
+	ASK_ABORT, ASK_END, ASK_SETUP, NO, SETUP = "ask_abort", "ask_end", "ask_setup", "no", "setup"
 
 	def __init__(self, controller):
 		self.c = controller
@@ -611,12 +611,14 @@ class PhaseSelector:
 		c = self.c
 		buttons, index = [], 0           # oben steht der harmlose Eintrag, er ist meist vorgewählt
 		if c.phase == PHASE_FIRST_HALF:
-			options = [("Zeiten korrigieren", self.CORRECT), ("\u2192 Halbzeitpause", PHASE_BREAK)]
-			if c.needs_reset_confirm():
-				options = [("Zurück zum Spiel", self.CANCEL), *options, ("Spiel abbrechen", self.ASK_ABORT)]
-			else:                        # vor dem Anpfiff: Einstellungen und Namen bleiben
+			options = [("Zeiten korrigieren", self.CORRECT)]
+			if c.needs_reset_confirm():  # zurück ins Spiel: Uhr starten oder DIALOG_TIMEOUT_SEC warten
+				options.append(("Spiel abbrechen", self.ASK_ABORT))
+				buttons = [("\u2190 Einstellungen", self.ASK_SETUP), ("\u2192 Halbzeitpause", PHASE_BREAK)]
+			else:                        # vor dem Anpfiff geht nichts verloren: keine Nachfrage
+				options.append(("\u2192 Halbzeitpause", PHASE_BREAK))
 				buttons = [("\u2190 Einstellungen", self.SETUP), ("\u2192 1. Halbzeit", self.CANCEL)]
-				index = len(options) + 1
+			index = len(options) + 1
 		elif c.phase == PHASE_BREAK:
 			options = [("Menü verlassen", self.CANCEL)]
 			if SIDE_SWAP_MODE == "manual":
@@ -627,7 +629,8 @@ class PhaseSelector:
 			swap_first = SIDE_SWAP_MODE == "manual" and not c.sides_swapped
 			index = 1 if swap_first else len(options) + 1
 		elif c.phase == PHASE_SECOND_HALF:
-			options = [("Zurück zum Spiel", self.CANCEL), ("Zeiten korrigieren", self.CORRECT)]
+			options = [("Zurück zum Spiel", self.CANCEL), ("Zeiten korrigieren", self.CORRECT),
+					   ("Spiel abbrechen", self.ASK_ABORT)]
 			buttons = [("\u2190 Halbzeitpause", PHASE_BREAK), ("\u2192 Spiel beenden", self.ASK_END)]
 			if c.time_remaining == 0:    # abgelaufen: die Uhr startet nicht mehr
 				index = len(options) + 1
@@ -673,6 +676,8 @@ class PhaseSelector:
 			self.correction = TimeCorrection(c)
 		elif action == self.ASK_ABORT:
 			self._ask("Spiel abbrechen", ("Spiel wirklich", "abbrechen?"), self.RESET)
+		elif action == self.ASK_SETUP:   # wie abbrechen, aber mit den Teamnamen zurück in die Einstellungen
+			self._ask("Einstellungen", ("Spiel wirklich", "abbrechen?"), self.SETUP)
 		elif action == self.ASK_END:
 			self._ask("Spiel beenden", ("Spiel wirklich", "beenden?"), PHASE_END)
 		elif action == self.NO:
