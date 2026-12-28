@@ -227,8 +227,12 @@ void LedMatrix::renderScoreboard(const ScoreboardState& state) {
 		right_score = DIGIT_DASH;
 	}
 
-	draw7SegDigit(0,  9, left_score,  COLOR_GREEN);
-	draw7SegDigit(27, 9, right_score, COLOR_GREEN);
+	// Nach einem Seitenwechsel blinken die Tore kurz
+	const uint32_t now_ms = to_ms_since_boot(get_absolute_time());
+	if (!side_blink_.scoresHidden(state.second_half, !no_scores, now_ms)) {
+		draw7SegDigit(0,  9, left_score,  COLOR_GREEN);
+		draw7SegDigit(27, 9, right_score, COLOR_GREEN);
+	}
 
 	// --- 3. Shot Clock unten mittig (nur in den Halbzeiten): grün = zählt, rot = steht / abgelaufen / "--" ---
 	if (state.has_shot && (state.phase == 2 || state.phase == 4)) {

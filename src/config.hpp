@@ -48,6 +48,10 @@ namespace Config {
 	constexpr uint8_t  DEFAULT_BRIGHT_LEVEL      = 4;    // Stufe nach dem Einschalten (bis das erste Telegramm kommt)
 	constexpr uint32_t STARTUP_TEST_DURATION_MS  = 3000; // exakt 3 Sekunden
 
+	// --- Seitenwechsel: Tore blinken, damit er auch bei Gleichstand zu sehen ist ---
+	constexpr uint32_t SIDE_BLINK_HALF_MS = 300;  // so lange dunkel bzw. hell (Telegramme kommen alle 100 ms)
+	constexpr uint8_t  SIDE_BLINK_COUNT   = 3;    // so oft
+
 	// --- Onboard LED (Heartbeat) ---
 	constexpr uint     ONBOARD_LED_PIN         = 25;
 	constexpr uint32_t LED_BLINK_INTERVAL_MS = 1000; // alle 1000 ms (1 Sekunde)
