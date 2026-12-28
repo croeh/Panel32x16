@@ -1,0 +1,114 @@
+ERFAHRUNGEN MIT DER TURNIERSOFTWARE KAYAKERS.NL (TS)
+Stand: 28.12.2026, Match control API v2, Test-Server
+
+[Doku]    = steht in der API-Dokumentation vom 25.11.2026
+[Auskunft] = vom Betreiber per Mail bestätigt
+[Test]    = selbst mit dem Test-Server beobachtet
+
+
+1. ERGEBNIS
+-----------
+- Der ganze Weg funktioniert: anmelden, Spiele abrufen, Spiel auswählen,
+  Endstand übermitteln, Stand kontrollieren, Spiel beenden.
+- Übermittelt wurde ein komplettes Test-Turnier mit 9 Spielen: 6 Gruppen-
+  und 3 Entscheidungsspiele. Jede Meldung wurde angenommen. [Test]
+- Eine Meldung dauert deutlich unter einer Sekunde. [Test]
+
+
+2. TURNIER IN DER TS VORBEREITEN
+--------------------------------
+- Zum Testen nur www.test.kayakers.nl benutzen, nicht die echte Seite. Am
+  besten einen eigenen Browser nehmen, sonst stören sich die Cookies. [Auskunft]
+- Zugangsdaten (Key und Secret) gelten je Umgebung getrennt. [Auskunft]
+- Der Spielplan muss veröffentlicht sein. [Doku]
+- Tore ohne Spieler müssen erlaubt sein (AllowAnonymousGoal). [Doku]
+- Kürzel der Mannschaften eintragen. Bei zwei von sechs Teams fehlten sie, und
+  "BUX 2" hat mit Leerzeichen 5 Zeichen. Das Bedienpult erlaubt 4. [Test]
+- Cockpit-Code holen: Tab "Feld Cockpit" des Turniers, ein Code je Spielfeld.
+
+
+3. ANMELDUNG
+------------
+- Der 5-stellige Code liefert Turnier, Spielfeld, Halbzeitlänge, Shot Clock und
+  die Kennungen für alle weiteren Aufrufe. [Test]
+- Ein neues Turnier braucht einen neuen Code. Mit der alten Anmeldung kommen
+  weiter die Spiele des alten Turniers. [Test]
+- Die Anmeldung endet nach dem letzten Turniertag. [Doku]
+- Meldungen: "Code is no longer valid" = neuen Code erzeugen.
+  "Incorrect data or device unregistered" = neu anmelden. [Test]
+
+
+4. SPIELE ABRUFEN
+-----------------
+- Es gibt nur Spiele des HEUTIGEN Tages. Andere Spieltage sind nicht abrufbar.
+  [Auskunft, Test] Der Betreiber hat eine Abfrage nach Spieltag angeboten.
+- Die Uhrzeit ist egal: Auch Spiele, deren Beginn schon vorbei ist, lassen sich
+  am selben Tag noch übermitteln. [Test]
+- Vergessene Ergebnisse vom Vortag nur auf der Webseite der TS nachtragen.
+- Beendete Spiele verschwinden aus der Liste. [Auskunft, Test]
+- "No matches today." heißt auch: Alle Spiele von heute sind beendet, oder bei
+  den restlichen stehen die Teams noch nicht fest. [Test]
+- Spiele ohne feste Teams kommen nur mit includeAbstract=true. Sie haben
+  IsAbstract = true, den Namen "?" und eine leere Team-Kennung. [Test]
+- Spielnummern können sich ändern, wenn der Spielplan bearbeitet wird. Nur die
+  Kennung (Id) des Spiels bleibt gleich. [Test]
+
+
+5. WICHTIG: VOR DEN ENTSCHEIDUNGSSPIELEN
+----------------------------------------
+- Sind alle Spiele einer Gruppe beendet, muss die Turnierleitung die
+  GRUPPENERGEBNISSE FREIGEBEN: Link auf dem Dashboard oder Menü "Spielsystem".
+- Vorher zeigt der Spielplan "A1 (= Teamname)". Das ist nur eine Vorschau, über
+  die Schnittstelle kommt noch kein Team. [Test]
+- Danach steht dort nur der Teamname, und das Spiel ist wählbar. [Test]
+- Die TS macht das absichtlich nicht selbst, wegen der Protestfrist. [Auskunft]
+
+
+6. ERGEBNIS ÜBERMITTELN
+-----------------------
+- Es gibt keinen Aufruf "Endstand senden". Der Server zählt die Tore. [Doku]
+- Bewährte Reihenfolge:
+    Status 10  (1. Halbzeit)
+    je Tor eine Meldung "Add" mit Team-Kennung, leerer Spieler-Kennung, Typ 1
+    Status 99  (vorläufig)
+    Spiel zurückholen und Tore vergleichen
+    Status 100 (beendet)
+- Kontrollieren geht nur VOR Status 100, danach liefert der Server das Spiel
+  nicht mehr. [Auskunft, Test]
+- Zurück kommen alle Ereignisse, nicht nur Tore: EventType 1 = Tor,
+  50 nach Status 10, 0 nach Status 99. Tore tragen die Team-Kennung in
+  "RegistrationId". Der Aufbau fehlt in der Doku. [Test]
+- Zeitangaben beim Status in UTC, Format 2026/12/28T21:22:41. [Doku, Test]
+- Meldungen strikt nacheinander senden, immer erst die Antwort abwarten. [Doku]
+- Kommt auf ein Tor keine Antwort, nicht einfach wiederholen, sonst zählt es
+  vielleicht doppelt. Erst nachsehen.
+- Bei roter oder schwarzer Karte setzt die TS das Spiel auf 110 (in Prüfung).
+  [Auskunft]
+
+
+7. FOLGEN FÜR DAS BEDIENPULT
+----------------------------
+- Spielauswahl als Liste des Tages, nicht nur "nächstes Spiel".
+- Hinweis auf die Freigabe der Gruppenergebnisse anzeigen.
+- Am Spielende "vorläufig" senden, Stand prüfen, nach Bestätigung "beendet".
+- Zu jedem Tor Team und Spielsekunde merken. Das Testprogramm sendet nur
+  künstliche Zeiten (Sekunde 1, 2, 3 ...).
+- Die Tore müssen am Team hängen, nicht an links/rechts (Seitenwechsel).
+- Kürzel: fehlende oder zu lange müssen am Bedienpult korrigierbar sein.
+
+
+8. NOCH NICHT GETESTET
+----------------------
+- Halbzeitstatus (20, 30) und Tore während des laufenden Spiels
+- Tor zurücknehmen (Delete), Lebenszeichen (Heartbeat), Abmelden
+- Verbindungsabbruch mit dem echten Server (nur mit nachgebautem Server)
+- Verlängerung, Karten, mehrere Spielfelder
+- Echter Server cpt.kayakers.nl
+
+
+9. TESTPROGRAMM
+---------------
+- Start: Doppelklick auf Kayakers_Test.command, Seite http://127.0.0.1:8766/
+- kayakers_api.py ist die Verbindung zur TS und für das Bedienpult gedacht.
+- Tests ohne Internet: python3 kayakers/test_kayakers.py
+- Zugangsdaten liegen im macOS-Schlüsselbund, nicht in diesem Ordner.

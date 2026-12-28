@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kayakers-Test</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f5f7;--card:#fff;--ink:#17212b;--mut:#5b6875;--line:#cfd6dd;--acc:#0b63a5;--on:#fff;--bad:#b3261e;--ok:#1b6e3c}
+@media(prefers-color-scheme:dark){:root{--bg:#12171c;--card:#1b2229;--ink:#e8edf2;--mut:#9dabb8;--line:#38434e;--acc:#6db6f2;--on:#0c1a26;--bad:#ff9d94;--ok:#7fd6a0}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 48px}h1{font-size:24px;margin:0}h2{font-size:18px;margin:0 0 10px}
+.mut{color:var(--mut);margin:4px 0}section,#msg{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;margin-top:16px}
+#msg{padding:10px 18px;font-weight:600}#msg.ok{color:var(--ok)}#msg.bad{color:var(--bad)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:end}label{display:block;font-size:14px;color:var(--mut)}
+input{display:block;font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);width:220px;max-width:100%}
+button{font:inherit;font-weight:600;padding:8px 14px;border-radius:6px;border:1px solid var(--acc);background:transparent;color:var(--acc);cursor:pointer}
+button.main{background:var(--acc);color:var(--on)}button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.game{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;margin:14px 0}.game>div:last-child{text-align:right}
+.hint{border-left:4px solid var(--acc);background:var(--bg);padding:10px 14px;margin-top:12px}.good{color:var(--ok);font-weight:600}
+table{width:100%;border-collapse:collapse;margin-top:12px}td{padding:7px 8px 7px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}td:last-child{text-align:right;padding-right:0}td button{padding:4px 12px}tr.sel td{font-weight:700}tr.off{color:var(--mut)}
+.short{font-size:28px;font-weight:700;line-height:1.2}.name{overflow-wrap:anywhere}.score{display:flex;gap:8px;align-items:center;font-size:28px}
+.score input{width:76px;font-size:28px;text-align:center}.warn{color:var(--bad)}[hidden]{display:none!important}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,monospace;max-height:340px;overflow:auto;margin:10px 0 0}summary{cursor:pointer;font-weight:600}
+@media(max-width:520px){.game{grid-template-columns:1fr 1fr}.score{grid-row:2;grid-column:1/3;justify-content:center}}
+</style></head><body><main>
+<h1>Kayakers-Test</h1><p class="mut">Nur Test-Server cpt.test.kayakers.nl</p>
+<div id="msg" role="status" hidden></div>
+<div id="app" hidden>
+
+<section><h2>1. Verbindung</h2>
+ <p id="credText" class="mut"></p>
+ <form id="cred" class="row"><label>API-Key<input id="key" autocomplete="off" required></label>
+  <label>API-Secret<input id="secret" type="password" autocomplete="off" required></label><button>Prüfen und speichern</button></form>
+ <button id="credEdit" type="button">Zugangsdaten ändern</button>
+ <p id="regText" style="margin-top:14px"></p><p id="regWarn" class="warn" hidden>Achtung: Das Turnier erlaubt keine Tore ohne Spieler.</p>
+ <form id="reg" class="row"><label>Cockpit-Code<input id="code" maxlength="5" autocomplete="off" autocapitalize="off" spellcheck="false" required></label><button>Anmelden</button></form>
+</section>
+
+<section><h2>2. Spiel</h2>
+ <button id="load" type="button">Spiele von heute abrufen</button>
+ <div id="group" class="hint" hidden><b>Entscheidungsspiele: zuerst die Gruppenergebnisse freigeben</b><br>Sind alle Spiele einer Gruppe beendet, muss die Turnierleitung die Gruppenergebnisse in der Turniersoftware freigeben. Das geht über den Link auf dem Dashboard oder das Menü „Spielsystem“. Erst danach stehen hier die Teams. Dann die Spiele neu abrufen.</div>
+ <table id="list" hidden></table>
+ <form id="match" hidden><p id="mInfo" class="mut" style="margin-top:12px"></p>
+  <div class="game"><div><div class="short" id="aS"></div><div class="name" id="aN"></div></div>
+   <div class="score"><input id="gA" type="number" min="0" max="50" step="1" required aria-label="Tore Team A">:<input id="gB" type="number" min="0" max="50" step="1" required aria-label="Tore Team B"></div>
+   <div><div class="short" id="bS"></div><div class="name" id="bN"></div></div></div>
+  <p id="mWarn" class="warn"></p><button class="main">Endstand übermitteln</button></form>
+</section>
+
+<section id="job" hidden><h2>3. Übermittlung</h2><p id="jText"></p>
+ <p id="jAsk" class="warn">Beim letzten Tor kam keine klare Antwort. Bitte in der Turniersoftware nachsehen, ob es angekommen ist.</p>
+ <div class="row"><button id="finish" type="button" class="main">Stand stimmt, Spiel beenden</button><button id="resume" type="button" class="main">Weiter senden</button>
+  <button id="yes" type="button">Tor ist angekommen</button><button id="no" type="button">Tor fehlt, noch einmal senden</button>
+  <button id="verify" type="button">Stand noch einmal holen</button><button id="discard" type="button">Verwerfen</button></div>
+ <div id="check" hidden><p id="cText"></p><details><summary>Antwort der Turniersoftware</summary><pre id="cRaw"></pre></details></div>
+</section>
+
+<section><details><summary>Protokoll</summary><p class="mut" id="logPath"></p><pre id="log"></pre></details></section>
+</div></main>
+<script>
+const $=id=>document.getElementById(id), T='%TOKEN%'; let S={}, busy=false, edit=false, shown=null;
+const STATUS={0:'nicht gespielt',10:'1. Halbzeit',20:'Halbzeit',30:'2. Halbzeit',40:'Pause vor Verlängerung',50:'Verlängerung',99:'vorläufig',100:'beendet',110:'in Prüfung'};
+const say=(t,ok)=>{$('msg').hidden=!t;$('msg').textContent=t;$('msg').className=ok===undefined?'':ok?'ok':'bad'};
+const kurz=t=>t.short||'–', beide=j=>`${j.a.short||j.a.name} ${j.goals[0]} : ${j.goals[1]} ${j.b.short||j.b.name}`;
+async function load(){
+ try{const r=await fetch('/state',{headers:{'X-Token':T}}); if(r.status===403){location.reload(); return}   // Programm wurde neu gestartet
+  if(!r.ok) throw 0; S=await r.json(); draw(); $('app').hidden=false}
+ catch(e){say('Das Programm antwortet nicht. Bitte Kayakers_Test.command noch einmal starten.',false)}
+}
+function draw(){
+ const {reg,match:m,job:j,check:c}=S, open=!!j&&j.state!=='fertig';
+ $('credText').textContent=S.credentials?'Zugangsdaten sind gespeichert.':'Key und Secret aus der Mail von Kayakers.nl eingeben.';
+ $('cred').hidden=S.credentials&&!edit; $('credEdit').hidden=!S.credentials||edit;
+ $('regText').textContent=reg?`Angemeldet: ${reg.name}, Spielfeld ${reg.pitch}, Halbzeit ${reg.period??'?'} min, Shot Clock ${reg.shot??'?'} s`:'Noch nicht angemeldet.';
+ $('regWarn').hidden=!reg||reg.anonymous!==false; $('reg').hidden=!S.credentials;
+ const sent=!!m&&!!j&&j.id===m.id;
+ $('match').hidden=!m||sent; $('load').className=S.matches.length?'':'main'; drawList(m,sent);
+ if(m&&!sent){
+  if(shown!==m.id){shown=m.id;$('gA').value=$('gB').value=''}
+  $('mInfo').textContent=[`Spiel ${m.number}`,m.group,(m.start||'').replace('T',' ').slice(0,16)].filter(Boolean).join(' · ');
+  $('aS').textContent=kurz(m.a);$('aN').textContent=m.a.name;$('bS').textContent=kurz(m.b);$('bN').textContent=m.b.name;
+  const w=[]; for(const t of [m.a,m.b]) if(!t.short) w.push(`${t.name}: kein Kürzel in der Turniersoftware.`); else if([...t.short].length>4) w.push(`Kürzel „${t.short}“ hat mehr als 4 Zeichen.`);
+  if(m.events) w.push(`Zu diesem Spiel gibt es dort schon ${m.events} Ereignisse. Neue Tore kommen dazu.`);
+  $('mWarn').textContent=w.join(' ');
+ }
+ $('job').hidden=!j;
+ if(j){
+  $('jText').textContent=`Spiel ${j.number}: ${beide(j)} – `+(!open?'beendet':j.state==='kontrolle'?'vorläufig gesendet. Bitte prüfen und dann das Spiel beenden.':`${j.done} von ${j.total} Meldungen gesendet`);
+  $('jAsk').hidden=$('yes').hidden=$('no').hidden=j.state!=='unklar'; $('resume').hidden=j.state!=='offen'; $('discard').hidden=$('verify').hidden=!open; $('finish').hidden=j.state!=='kontrolle';
+ }
+ $('check').hidden=!c;
+ if(c){$('cText').className=c.ok?'good':'warn'; $('cText').textContent=`Turniersoftware: Status „${STATUS[c.status]??c.status}“, Stand ${c.score[0]} : ${c.score[1]}`+(c.ok?'. Alles stimmt.':'. Bitte auf der Webseite der Turniersoftware vergleichen.');$('cRaw').textContent=JSON.stringify(c.events,null,1)}
+ $('logPath').textContent='Vollständig in: '+S.logPath; $('log').textContent=S.log.join('\n');
+ document.querySelectorAll('button').forEach(b=>b.disabled=busy); $('load').disabled=busy||!reg||open; document.querySelectorAll('#list button').forEach(b=>b.disabled=busy||open);
+}
+function drawList(m,sent){
+ const L=S.job&&S.job.state!=='fertig'?[]:S.matches;   // offener Endstand: erst abschließen
+ $('list').hidden=!L.length; $('group').hidden=!L.some(x=>x.abstract);
+ $('list').replaceChildren(...L.map(x=>{
+  const tr=document.createElement('tr'), sel=m&&!sent&&m.id===x.id, name=t=>t.short||t.name; tr.className=sel?'sel':x.blocked?'off':'';
+  for(const text of [x.number,x.group,(x.start||'').slice(11,16),`${name(x.a)} – ${name(x.b)}`]) tr.insertCell().textContent=text??'';
+  const td=tr.insertCell(); if(x.blocked) td.textContent=x.blocked; else if(sel) td.textContent='gewählt';
+  else{const b=document.createElement('button'); b.type='button'; b.textContent='Wählen'; b.setAttribute('aria-label',`Spiel ${x.number} wählen`); b.onclick=()=>act('choose',{match_id:x.id}); td.append(b)}
+  return tr}));
+}
+async function act(name,args={}){
+ if(busy) return false; busy=true; say('Bitte warten …'); draw(); const timer=setInterval(load,700); let r;
+ try{r=await (await fetch('/'+name,{method:'POST',headers:{'X-Token':T,'Content-Type':'application/json'},body:JSON.stringify(args)})).json()}
+ catch(e){r={ok:false,text:'Das Programm antwortet nicht.'}}
+ clearInterval(timer); busy=false; say(r.text||'Fehler',!!r.ok); await load(); return r.ok;
+}
+$('cred').onsubmit=async e=>{e.preventDefault(); if(await act('credentials',{key:$('key').value,secret:$('secret').value})){edit=false;$('key').value=$('secret').value='';draw()}};
+$('credEdit').onclick=()=>{edit=true;draw();$('key').focus()};
+$('reg').onsubmit=async e=>{e.preventDefault(); if(await act('register',{code:$('code').value})) $('code').value=''};
+$('load').onclick=()=>act('load');
+$('match').onsubmit=e=>{e.preventDefault(); const m=S.match,a=+$('gA').value,b=+$('gB').value;
+ const x=m.needsWinner&&a===b?'\n\nAchtung: Dieses Spiel braucht einen Sieger, der Stand ist unentschieden.':'';
+ if(confirm(`Diesen Stand an die Turniersoftware senden?\n\n${m.a.name} ${a} : ${b} ${m.b.name}${x}`)) act('send',{match_id:m.id,goals_a:a,goals_b:b})};
+$('resume').onclick=()=>act('resume'); $('yes').onclick=()=>act('resolve',{arrived:true}); $('no').onclick=()=>act('resolve',{arrived:false});
+$('finish').onclick=()=>{if(S.check?.ok||confirm('Der Stand in der Turniersoftware weicht ab oder wurde nicht geprüft. Spiel trotzdem beenden?')) act('finish')};
+$('verify').onclick=()=>act('verify');
+$('discard').onclick=()=>{if(confirm('Rest der Übermittlung verwerfen? Bereits gesendete Meldungen bleiben in der Turniersoftware.')) act('discard')};
+load();
+</script></body></html>
