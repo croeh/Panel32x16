@@ -256,7 +256,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
    <li><svg class="ico" viewBox="0 0 60 46"><circle cx="18" cy="23" r="9" fill="var(--acc)"><animate attributeName="opacity" values="1;1;.2" dur="3s" repeatCount="indefinite"/></circle><text x="32" y="29" font-size="16" font-weight="700" fill="currentColor">90s</text></svg><b>Strafzeit: Taster der Seite drücken</b>Startet 90 s, die LED leuchtet bis zum Ablauf. 1 s halten löscht eine laufende Strafzeit.</li>
    <li><svg class="ico" viewBox="0 0 60 46"><text x="6" y="30" font-size="18" font-weight="800" fill="currentColor">3:1</text><path d="M36 16h16M52 16l-5-4M52 16l-5 4M52 30H36M36 30l5-4M36 30l5 4" stroke="var(--acc)" stroke-width="2.5" fill="none"/></svg><b>Halbzeitpause</b>5 s nach Ablauf der 1. Halbzeit erscheint von selbst das Menü „Halbzeitpause“. „Seiten wechseln“ ist vorgewählt: drücken, die Tore wechseln auf der Tafel sofort die Seite und blinken dreimal. Danach ist „→ 2. Halbzeit“ markiert.</li>
    <li><svg class="ico" viewBox="0 0 60 46"><g class="rot"><circle cx="30" cy="30" r="13" fill="none" stroke="currentColor" stroke-width="3" transform="translate(0,-7)"/><rect x="28.5" y="11" width="3" height="8" fill="var(--acc)"/></g></svg><b>2. Halbzeit und Spielende</b>„→ 2. Halbzeit“ drücken: Phase 4, die Uhr steht wieder auf voller Halbzeitlänge, die Laufschrift läuft bis zum Start der Uhr. 5 s nach Ablauf der 2. Halbzeit erscheint das Menü mit „→ Spiel beenden“: drücken und mit „Ja“ bestätigen – Endstand.</li>
-   <li><svg class="ico" viewBox="0 0 60 46"><circle cx="30" cy="23" r="15" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="30" cy="23" r="15" fill="none" stroke="var(--acc)" stroke-width="3" stroke-dasharray="95" stroke-dashoffset="95" transform="rotate(-90 30 23)"><animate attributeName="stroke-dashoffset" values="95;0" dur="5s" repeatCount="indefinite"/></circle></svg><b>Nächstes Spiel oder Feierabend</b>Beim Spielende „Springe: Neues Spiel“ wählen: Phase 1, alles auf null. Zum Ausschalten den Drehregler 8 s halten.</li>
+   <li><svg class="ico" viewBox="0 0 60 46"><circle cx="30" cy="23" r="15" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="30" cy="23" r="15" fill="none" stroke="var(--acc)" stroke-width="3" stroke-dasharray="95" stroke-dashoffset="95" transform="rotate(-90 30 23)"><animate attributeName="stroke-dashoffset" values="95;0" dur="5s" repeatCount="indefinite"/></circle></svg><b>Nächstes Spiel oder Feierabend</b>Beim Spielende im Menü „→ Neues Spiel“ wählen: Phase 1, alles auf null, ohne Nachfrage. „← 2. Halbzeit“ führt zurück ins Spiel. Zum Ausschalten den Drehregler 8 s halten.</li>
   </ol>
  </div>
 </section>
@@ -333,7 +333,7 @@ footer{background:var(--water2);color:#cfe2f1;font-size:14px}
     <tr><td><b>1. Halbzeit</b>, nach dem Anpfiff</td><td><b>Zurück zum Spiel</b> · Zeiten korrigieren · Spiel abbrechen</td><td>← Einstellungen · → Halbzeitpause</td></tr>
     <tr><td><b>Halbzeitpause</b></td><td>Menü verlassen · <b>Seiten wechseln</b> · Spiel abbrechen</td><td>← 1. Halbzeit · → 2. Halbzeit</td></tr>
     <tr><td><b>2. Halbzeit</b></td><td><b>Zurück zum Spiel</b> · Zeiten korrigieren · Spiel abbrechen</td><td>← Halbzeitpause · → Spiel beenden</td></tr>
-    <tr><td><b>Spielende</b></td><td><b>Abbrechen</b> · Zurück: 2. Halbzeit · Springe: Neues Spiel</td><td>–</td></tr>
+    <tr><td><b>Spielende</b></td><td><b>Menü verlassen</b></td><td>← 2. Halbzeit · → Neues Spiel</td></tr>
    </tbody>
   </table>
   </div>
@@ -545,7 +545,7 @@ function openDlg(pressed){
       weg,['← 1. Halbzeit',()=>setPhase(2)],['→ 2. Halbzeit',()=>setPhase(4)]], {b:2,i:S.swapped?4:1,stay:true});
   if(p===4) dlg('2. Halbzeit',[spiel,zeit,weg,pause('← Halbzeitpause'),
       ['→ Spiel beenden',()=>askYN('Spiel beenden','Spiel wirklich beenden?',()=>setPhase(5))]], {b:2,i:end?4:0,stay:end});
-  if(p===5) dlg('Spielende',[['Abbrechen',()=>say('Abgebrochen.')],['Zurück: 2. Halbzeit',()=>setPhase(4)],['Springe: Neues Spiel',()=>setPhase(1)]]);
+  if(p===5) dlg('Spielende',[['Menü verlassen',()=>say('Menü verlassen. Drehen oder drücken öffnet es wieder.')],['← 2. Halbzeit',()=>setPhase(4)],['→ Neues Spiel',()=>setPhase(1)]],{b:2});
   say('Menü: drehen wählt, drücken bestätigt.');
 }
 function showSum(chg=true){ S.sum=true; S.chg=chg; say('Spiel Einstellung: drehen wählt Ändern oder → 1. Halbzeit, drücken bestätigt.'); }
@@ -711,7 +711,7 @@ const FAQ = [
  ['Drehregler','„Spiel abbrechen“ fehlt im Menü der 1. Halbzeit','<p>Der Punkt erscheint erst, wenn es etwas zu verlieren gibt (Tore, gelaufene Uhr, Strafzeit). Vorher führt „← Einstellungen“ ohne Nachfrage zurück, die Teamnamen bleiben.</p>','reset rückfrage zurücksetzen'],
  ['Drehregler','„Seiten wechseln“ fehlt im Menü','<ol><li>Der Punkt steht nur im Menü der <b>Halbzeitpause</b> (Phase 3). Aus der 2. Halbzeit kommt man mit „← Halbzeitpause“ dorthin, die Restzeit bleibt.</li><li>Ist das Pult auf automatischen Tausch eingestellt, wird ohne Auswahl getauscht.</li></ol>','seitenwechsel tausch spielrichtung'],
  ['Drehregler','Nach der 1. Halbzeit kommt die Pause nicht von selbst','<p>Sie beginnt 5 s nach Ablauf der Uhr, aber erst, wenn kein Menü mehr offen ist und der Drehregler 5 s nicht benutzt wurde. Nach „← 1. Halbzeit“ aus der Pause kommt sie nicht noch einmal: Menü öffnen und „→ Halbzeitpause“ drücken.</p>','halbzeitpause automatisch'],
- ['Drehregler','Versehentlich in die nächste Phase gewechselt','<p>Im Menü mit „←“ zurück. Restzeit und Shot Clock der Halbzeit sind noch da. Nach „Spiel beenden“: Menü öffnen, „Zurück: 2. Halbzeit“.</p>','falsch zurück'],
+ ['Drehregler','Versehentlich in die nächste Phase gewechselt','<p>Im Menü mit „←“ zurück. Restzeit und Shot Clock der Halbzeit sind noch da. Nach „Spiel beenden“: Menü öffnen, „← 2. Halbzeit“.</p>','falsch zurück'],
  ['Ein/Aus','Das Pult lässt sich nicht wieder einschalten','<p>Nach dem Herunterfahren startet der Pi nur durch <b>Strom aus und wieder ein</b>.</p>','start booten'],
  ['Ein/Aus','Herunterfahren klappt nicht','<p>Steht im Log „Herunterfahren nicht erlaubt“, fehlt die Berechtigung. Im Einrichtungsmenü den Schritt <b>shutdown</b> ausführen.</p>','shutdown herunterfahren'],
  ['Ein/Aus','Status-LED blinkt dauerhaft','<p>Der Pi startet noch – oder die Software startet nicht. Nach mehr als zwei Minuten: Strom aus und ein, dann im Einrichtungsmenü „Status“ ansehen.</p>','status led boot'],

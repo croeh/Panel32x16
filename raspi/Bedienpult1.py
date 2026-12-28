@@ -636,8 +636,8 @@ class PhaseSelector:
 			if c.time_remaining == 0:    # abgelaufen: die Uhr startet nicht mehr
 				index = len(options) + 1
 		else:
-			options = [("Abbrechen", self.CANCEL), (f"Zurück: {PHASE_NAMES[PHASE_SECOND_HALF]}", PHASE_SECOND_HALF),
-					   ("Springe: Neues Spiel", PHASE_PREP)]
+			options = [("Menü verlassen", self.CANCEL)]
+			buttons = [("\u2190 2. Halbzeit", PHASE_SECOND_HALF), ("\u2192 Neues Spiel", PHASE_PREP)]
 		self._open(PHASE_NAMES[c.phase], options, buttons=buttons, index=index)
 
 	def _ask(self, title: str, question: tuple, action):
@@ -771,8 +771,6 @@ class PhaseSelector:
 			button = self.index - count if self.index >= count else None
 			if self.question:
 				return ("ask", self.title, self.question, button, buttons, hint)
-			if not buttons:
-				return ("list", self.title, rows, self.index, False, hint)
 			if self.c.phase == PHASE_BREAK:
 				hint = f"Seiten gewechselt: {'JA' if self.c.sides_swapped else 'NEIN'}"
 			return ("summary", self.title, rows, button, buttons, hint, self.index if button is None else None, False)
