@@ -19,7 +19,26 @@ Stand: 28.12.2026, Match control API v2, Test-Server
 --------------------------------
 - Zum Testen nur www.test.kayakers.nl benutzen, nicht die echte Seite. Am
   besten einen eigenen Browser nehmen, sonst stören sich die Cookies. [Auskunft]
-- Zugangsdaten (Key und Secret) gelten je Umgebung getrennt. [Auskunft]
+- Zugangsdaten (Key und Secret) gelten je Umgebung getrennt. [Auskunft] Diese bekommt man von Wouter (Kayakers.NL)
+- Es muss auf der Webseite von Kayakers.nl ein Spiel des aktuellen Datums hergestellt werden.
+  - Anmelden (User muss Funktionär sein)
+  - Dann auf TAB "Turniere" gehen. Oben rechts ist neben der "Sprachwahl" und dem "User" nun ein "Zahnrad" zu sehen
+  - Meine Turniere -> Turnier neu erstellen und speichern
+  - TAB Allgemein -> Wähle eine Spielklasse (Diese kann man auch selbst erstellen z.B. FunTurnier)
+                      Spielklasse muss aktiviert werden (auf das "+"-Zeichen links neben der Spielklasse drücken)
+                  -> Spieltage auswählen (Raspi-Software kann immer nur auf Spieltage mit heutigem Datum zugreifen)
+                  -> "Schliessen" drücken
+  - TAB Mannschaften -> Mannschaften auswählen und "Kurznamen des Teams" vergeben und danach "Schliessen"
+  - TAB Spielsystem  -> "Aufstellung"  -> Spielsystem zuweisen und dann veröffentlichen. Ansonsten können keine Mannschaften im nächsten Schritt zugewiesen werden.
+                    -> "Teamzuweisung" und speichern
+                    -> "Gruppenergebnisse" sind erst später relevant. Gruppenergebnisse müssen nach den Gruppenspielen hier bestätigt werden. Erst dann können die Entscheidungsspiele gestartet werden.
+  - TAB Spieltag -> Tag auswählen -> Zeitabstand (Intervall) zwischen zwei Spielen festlegen und dann auf das "+"-Zeichen drücken
+                                  -> Beim ersten Spiel unbedingt die Startzeit anpassen. Nachträglich nicht möglich
+                                  -> Spielpartie und Schiedsrichter auswählen. Dann nächstes Spiel über "+"-Zeichen zufügen
+                                  -> Danach veröffentlichen
+  - TAB Dashboard -> Konzept ist abgeschlossen. Auf "->" zwischen "Konzept" und "Veröffentlicht" um Spiel zu aktivieren.
+  - TAB Feld Cockpit -> "Registrieren". Der 5-stellige Code wird für das Bedienpult benötigt, um die API-Schnittstelle nutzen zu können
+
 - Der Spielplan muss veröffentlicht sein. [Doku]
 - Tore ohne Spieler müssen erlaubt sein (AllowAnonymousGoal). [Doku]
 - Kürzel der Mannschaften eintragen. Bei zwei von sechs Teams fehlten sie, und
@@ -41,7 +60,7 @@ Stand: 28.12.2026, Match control API v2, Test-Server
 4. SPIELE ABRUFEN
 -----------------
 - Es gibt nur Spiele des HEUTIGEN Tages. Andere Spieltage sind nicht abrufbar.
-  [Auskunft, Test] Der Betreiber hat eine Abfrage nach Spieltag angeboten.
+  [Auskunft, Test]
 - Die Uhrzeit ist egal: Auch Spiele, deren Beginn schon vorbei ist, lassen sich
   am selben Tag noch übermitteln. [Test]
 - Vergessene Ergebnisse vom Vortag nur auf der Webseite der TS nachtragen.
@@ -57,7 +76,7 @@ Stand: 28.12.2026, Match control API v2, Test-Server
 5. WICHTIG: VOR DEN ENTSCHEIDUNGSSPIELEN
 ----------------------------------------
 - Sind alle Spiele einer Gruppe beendet, muss die Turnierleitung die
-  GRUPPENERGEBNISSE FREIGEBEN: Link auf dem Dashboard oder Menü "Spielsystem".
+  GRUPPENERGEBNISSE FREIGEBEN: Link im Menü "Spielsystem" -> "Gruppenergebnisse"
 - Vorher zeigt der Spielplan "A1 (= Teamname)". Das ist nur eine Vorschau, über
   die Schnittstelle kommt noch kein Team. [Test]
 - Danach steht dort nur der Teamname, und das Spiel ist wählbar. [Test]
