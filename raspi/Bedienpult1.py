@@ -35,7 +35,7 @@ ENCODER_PIN_B = 15
 ENCODER_BUTTON_PIN = 13      # Taster im Drehregler (gegen GND, interner Pull-up): bestätigt Rückfragen
 
 # --- Seitentausch der Toranzeige ---
-#   "manual": in der Halbzeitpause im Auswahlfenster "Spielrichtung wechseln"
+#   "manual": in der Halbzeitpause im Auswahlfenster "Seiten wechseln"
 #   "auto"  : ab der Halbzeitpause automatisch getauscht
 SIDE_SWAP_MODE = "manual"
 
@@ -43,9 +43,10 @@ LOCKED_HINT_SEC = 2      # so lange steht der Hinweis, wenn der Drehregler bei l
 PANEL_HINT_SEC = 2       # Hinweis "Steuerung über das Bedienpanel startet" zu Beginn einer Halbzeit
 PANEL_HINT_STEPS = 8     # Stufen des abnehmenden Balkens (ein Bild braucht auf dem Pi Zero rund 0,28 s)
 SUMMARY_AFTER_SEC = 5    # Phase 1: so lange ohne Eingabe am Drehregler, dann erscheint "Spiel Einstellung"
-START_MARQUEE_TEXT = "+++ 2. Halbzeit: Spiel über das Bedienpult starten +++"
-MARQUEE_PX_PER_SEC = 60  # Laufschrift statt "Strafzeiten", bis die Uhr in der 2. Halbzeit läuft
-DIALOG_TIMEOUT_SEC = 10  # Auswahlfenster zum Phasenwechsel schließt nach dieser Zeit ohne Eingabe
+START_MARQUEE_TEXT = "+++ {}: Spiel über das Bedienpult starten +++"   # {} = Halbzeit
+MARQUEE_PX_PER_SEC = 60  # Laufschrift statt "Strafzeiten", bis die Uhr in der Halbzeit läuft
+DIALOG_TIMEOUT_SEC = 10  # Auswahlfenster schließt nach dieser Zeit ohne Eingabe (nicht in der Pause)
+HALF_END_MENU_SEC = 5    # so lange nach Ablauf einer Halbzeit (ohne Eingabe) erscheint das nächste Menü
 
 # --- Taster am I/O-Expander (Port A = Taster, Port B = Taster-LEDs) ---
 # Belegung kommt aus tasten.json (erzeugt von tasten_finden.py) - nach Umverdrahtung dort neu erkennen
@@ -400,8 +401,10 @@ class PhaseEncoder:
 
 class TimeCorrection:
 	"""Menü "Zeiten korrigieren" (Timeout in einer Halbzeit): Spielzeit (Minuten und Sekunden getrennt),
-	Shot Clock und die vier Strafzeiten. Geändert wird eine Kopie, erst "Übernehmen" schreibt sie zurück;
-	"Abbrechen", 30 s ohne Eingabe oder Start der Uhr verwerfen sie."""
+	Shot Clock und die vier Strafzeiten, darunter die Knöpfe Abbrechen und Übernehmen. Geändert wird eine
+	Kopie, erst "Übernehmen" schreibt sie zurück; "Abbrechen" und 30 s ohne Eingabe verwerfen sie.
+	Die Shot Clock lässt sich bei jeder Restspielzeit einstellen, höchstens auf die Restspielzeit.
+	Ändert sie sich, startet sie zusammen mit der Spielzeit."""
 
 	ROWS = 5                          # sichtbare Zeilen, die Liste rollt mit
 	APPLY, CANCEL = "Übernehmen", "Abbrechen"
@@ -409,23 +412,40 @@ class TimeCorrection:
 	def __init__(self, controller):
 		c = self.c = controller
 		self.minutes, self.seconds = divmod(c.time_remaining, 60)
-		self.shot = c.shot_clock if not c.shot_off else c.shot_clock_max
+		self._shot = None if c.shot_off else c.shot_clock       # None = "--"
+		self._shot_touched = False        # Shot Clock wurde von Hand verstellt
 		left, right = (2, 1) if c.sides_swapped else (1, 2)     # wie auf dem Display: linkes Team zuerst
 		self.penalties = {(t, s): c.penalty_remaining(t, s) for t in (left, right) for s in (1, 2)}
-		self.items = ["min", "sec", "shot", *self.penalties, self.APPLY, self.CANCEL]
+		self.values = ["min", "sec", "shot", *self.penalties]   # Zeilen mit einem Wert
+		self.items = [*self.values, self.CANCEL, self.APPLY]    # die letzten beiden sind Knöpfe
 		self.row = 0
 		self.editing = False
-		self.reenabled_shot = False       # nach "Übernehmen": Shot Clock war "--" und läuft wieder
+		self.shot_started = False         # nach "Übernehmen": Shot Clock geändert, startet mit der Spielzeit
+		self._start = self._state()
 		self._last_input = time.monotonic()
 		self._last_step = 0.0
 		self._fast_run = 0
 
+	def _state(self) -> tuple:
+		return (self.total(), self.shot(), *self.penalties.values())
+
+	@property
+	def dirty(self) -> bool:
+		return self._state() != self._start
+
 	def total(self) -> int:
 		return self.minutes * 60 + self.seconds
 
-	def shot_off(self) -> bool:
-		"""Wie shot_clock_reset: höchstens so viel Spielzeit übrig wie die Shot Clock -> "--"."""
-		return self.total() <= self.c.shot_clock_max
+	def shot(self):
+		"""Shot Clock passend zur eingestellten Spielzeit, None = "--"."""
+		total, value = self.total(), self._shot
+		if total == 0:
+			return None
+		if value is None:                 # aus: wieder an, sobald genug Spielzeit übrig ist
+			return self.c.shot_clock_max if total > self.c.shot_clock_max else None
+		if value == 0 and self._shot_touched and total <= self.c.shot_clock_max:
+			return None                   # ganz heruntergedreht: "--" wie nach RESET
+		return min(value, total)
 
 	def _step_size(self, item) -> int:
 		"""Strafzeiten: beim schnellen Drehen nach FAST_TURN_AFTER Rastungen in FAST_TURN_STEP-Sekunden-Schritten."""
@@ -445,7 +465,8 @@ class TimeCorrection:
 		elif item == "sec":
 			self.seconds = max(0, min(59, limit - self.minutes * 60, self.seconds + step))
 		elif item == "shot":
-			self.shot = max(0, min(self.c.shot_clock_max, self.shot + step))
+			self._shot = max(0, min(self.c.shot_clock_max, self.total(), (self.shot() or 0) + step))
+			self._shot_touched = True
 		else:
 			self.penalties[item] = max(0, min(PENALTY_MAX_SEC, self.penalties[item] + step))
 
@@ -465,7 +486,11 @@ class TimeCorrection:
 				self.editing = False
 			return ""
 		if steps:
-			self.row = max(0, min(len(self.items) - 1, self.row + steps))
+			row = max(0, min(len(self.items) - 1, self.row + steps))
+			if self.row < len(self.values) <= row and self.dirty:
+				row = len(self.items) - 1     # von oben kommend: nach einer Änderung gleich "Übernehmen"
+			self.row = row
+			item = self.items[row]
 		if not pressed:
 			return ""
 		if item == self.APPLY:
@@ -474,8 +499,8 @@ class TimeCorrection:
 		if item == self.CANCEL:
 			print("[LOG] Zeiten korrigieren abgebrochen - nichts geändert.")
 			return self.CANCEL
-		if item == "shot" and self.shot_off():
-			return ""                     # "--": nichts einzustellen
+		if item == "shot" and self.total() == 0:
+			return ""                     # keine Spielzeit: nichts einzustellen
 		self.editing = True
 		self._fast_run = 0
 		return ""
@@ -483,14 +508,13 @@ class TimeCorrection:
 	def apply(self):
 		c = self.c
 		old = (c.time_remaining, c.shot_clock, c.shot_off)
+		shot = self.shot()
 		c.time_remaining = self.total()
-		if self.shot_off():
-			c.shot_off, c.shot_running, c.shot_clock = True, False, 0
-		else:
-			self.reenabled_shot = c.shot_off
-			c.shot_off, c.shot_clock = False, self.shot
-			if c.shot_clock == 0:
-				c.shot_running = False
+		c.shot_off, c.shot_clock = shot is None, shot or 0
+		if not shot:
+			c.shot_running = False
+		elif shot != self._start[1]:
+			c.shot_running = self.shot_started = True   # zählt erst, wenn die Spielzeit läuft
 		for (t, s), v in self.penalties.items():
 			setattr(c, f"penalty_team{t}_{s}", v)
 		pens = ", ".join(f"{c.team_name(t)}/{s} {v}s" for (t, s), v in self.penalties.items())
@@ -498,49 +522,55 @@ class TimeCorrection:
 			  f"{'--' if old[2] else old[1]} -> {'--' if c.shot_off else c.shot_clock}, Strafzeiten {pens}.")
 
 	def _row(self, item):
-		"""(Text, Wert). Beim Ändern rahmt render_menu die Zeile ein; Pfeile hätten neben den
-		langen Beschriftungen keinen Platz."""
+		"""(Text, Wert, durchgestrichen?, Farbe, Wert mit Rahmen?)"""
 		if item == "min":
-			label, value = "Spielzeit Minuten", f"{self.minutes:02d}"
+			label, value = "Spielzeit Min.", f"{self.minutes:02d}"
 		elif item == "sec":
-			label, value = "Spielzeit Sekunden", f"{self.seconds:02d}"
+			label, value = "Spielzeit Sek.", f"{self.seconds:02d}"
 		elif item == "shot":
-			label, value = "Shot Clock", "--" if self.shot_off() else f"{self.shot} s"
-		elif isinstance(item, tuple):
+			label, value = "Shot Clock", "--" if self.shot() is None else f"{self.shot()} s"
+		else:
 			t, s = item
 			v = self.penalties[item]
 			label, value = f"{self.c.team_name(t)} Strafe {s}", f"{v} s" if v else "--"
-		else:
-			return (item, "")
-		return (label, value)
+		if self.editing and item == self.items[self.row]:
+			value = f"< {value} >"
+		return (label, value, False, GOOD, True)
 
 	def view(self):
-		first = max(0, min(self.row - self.ROWS // 2, len(self.items) - self.ROWS))
-		rows = tuple(self._row(i) for i in self.items[first:first + self.ROWS])
+		first = max(0, min(self.row - self.ROWS // 2, len(self.values) - self.ROWS))
+		rows = tuple(self._row(i) for i in self.values[first:first + self.ROWS])
+		button = self.row - len(self.values) if self.row >= len(self.values) else None
 		if self.editing:
 			hint = "Drehen = ändern, Drücken = fertig"
-		elif self.items[self.row] == "shot" and self.shot_off():
-			hint = f"Shot Clock aus: höchstens {self.c.shot_clock_max} s Spielzeit"
+		elif button is not None:
+			hint = ("Änderungen verwerfen", "Änderungen übernehmen")[button]
 		else:
-			hint = f"Drehen = wählen, Drücken = OK   ({self.row + 1}/{len(self.items)})"
-		return ("list", "Zeiten korrigieren", rows, self.row - first, self.editing, hint)
+			hint = f"Drehen = wählen, Drücken = OK   ({self.row + 1}/{len(self.values)})"
+		return ("summary", "Zeiten korrigieren", rows, button, (self.CANCEL, self.APPLY), hint,
+				self.row - first if button is None else None, self.editing)
 
 
 class PhaseSelector:
-	"""Wechselt die Spielphase über ein Auswahlfenster. Eine Rastung oder ein kurzer Druck öffnet es,
-	"Abbrechen" steht oben und ist vorgewählt: Drehen wählt, Drücken bestätigt. Versehentliches Drehen ändert nichts.
-	In Phase 1 erscheint stattdessen die Übersicht "Spiel Einstellung" mit den Buttons Ändern und Übernehmen
-	und darüber der Zeile "General Setup" (z. B. WLAN), nach SUMMARY_AFTER_SEC ohne Eingabe auch von selbst.
-	Vor dem Löschen eines laufenden Spiels wird nachgefragt."""
+	"""Wechselt die Spielphase über das Menü der Phase. Eine Rastung oder ein kurzer Druck öffnet es,
+	Drehen wählt, Drücken bestätigt. Unten können zwei Knöpfe stehen (vorige / nächste Phase).
+	In Phase 1 erscheint stattdessen die Übersicht "Spiel Einstellung" mit den Knöpfen Ändern und
+	-> 1. Halbzeit und darüber der Zeile "General Setup" (z. B. WLAN), nach SUMMARY_AFTER_SEC auch von selbst.
+	HALF_END_MENU_SEC nach Ablauf der 1. Halbzeit beginnt die Halbzeitpause, nach Ablauf der 2. Halbzeit
+	öffnet ihr Menü - nur einmal und erst wieder, wenn die Uhr inzwischen gelaufen ist.
+	Vor "Spiel abbrechen" und "Spiel beenden" wird nachgefragt."""
 
-	BACK_NAMES = {**PHASE_NAMES, PHASE_PREP: "Einstellungen"}   # Phase 1 heißt im Fenster nach der Übersicht
 	SWAP, CANCEL, RESET, CORRECT = "swap", "cancel", "reset", "correct"   # Aktionen neben den Phasennummern
+	ASK_ABORT, ASK_END, NO, SETUP = "ask_abort", "ask_end", "no", "setup"
 
 	def __init__(self, controller):
 		self.c = controller
 		self._known_phase = controller.phase
 		self.title = ""
 		self.options = []                # [(Text, Aktion)] des offenen Auswahlfensters, leer = zu
+		self.buttons = 0                 # so viele Einträge am Ende von options sind Knöpfe
+		self.question = ()               # Textzeilen einer Nachfrage mit Nein / Ja
+		self._end_armed = False          # Uhr lief: nach ihrem Ablauf erscheint das nächste Menü
 		self.index = 0
 		self._last_input = 0.0
 		self.summary = False             # True = Übersicht "Spiel Einstellung" wird gezeigt
@@ -570,25 +600,62 @@ class PhaseSelector:
 		self.correction = None
 		self.notice = False
 
-	def _open(self, title: str, options: list, notice: bool = False):
+	def _open(self, title: str, options: list, notice: bool = False, buttons: list = (), index: int = 0,
+			  question: tuple = ()):
 		"""notice = Hinweis, der mit OK quittiert werden muss (schließt nicht nach DIALOG_TIMEOUT_SEC)."""
-		self.title, self.options, self.index, self.notice = title, options, 0, notice
+		self.title, self.options, self.index, self.notice = title, [*options, *buttons], index, notice
+		self.buttons, self.question = len(buttons), question
 		self._last_input = time.monotonic()
 
 	def _open_phase_dialog(self):
 		c = self.c
-		# Abbrechen oben und vorgewählt: ein versehentlicher Doppeldruck ändert nichts
-		options = [("Abbrechen", self.CANCEL)]
-		if c.phase == PHASE_BREAK and SIDE_SWAP_MODE == "manual":
-			options.append(("Spielrichtung wechseln", self.SWAP))
-		if c.phase in GAME_PHASES:
-			options.append(("Zeiten korrigieren", self.CORRECT))
-		options.append((f"Zurück: {self.BACK_NAMES[c.phase - 1]}", c.phase - 1))
-		if c.phase == PHASE_END:
-			options.append(("Springe: Neues Spiel", PHASE_PREP))
+		buttons, index = [], 0           # oben steht der harmlose Eintrag, er ist meist vorgewählt
+		if c.phase == PHASE_FIRST_HALF:
+			options = [("Zurück zum Spiel", self.CANCEL), ("Zeiten korrigieren", self.CORRECT),
+					   ("\u2192 Halbzeitpause", PHASE_BREAK)]
+			if c.needs_reset_confirm():
+				options.append(("Spiel abbrechen", self.ASK_ABORT))
+			else:                        # noch nichts passiert: Einstellungen und Namen bleiben
+				options.append(("Zurück: Einstellungen", self.SETUP))
+		elif c.phase == PHASE_BREAK:
+			options = [("Menü verlassen", self.CANCEL)]
+			if SIDE_SWAP_MODE == "manual":
+				options.append(("Seiten wechseln", self.SWAP))
+			options.append(("Spiel abbrechen", self.ASK_ABORT))
+			buttons = [("\u2190 1. Halbzeit", PHASE_FIRST_HALF), ("\u2192 2. Halbzeit", PHASE_SECOND_HALF)]
+			index = len(options) + 1
+		elif c.phase == PHASE_SECOND_HALF:
+			options = [("Zurück zum Spiel", self.CANCEL), ("Zeiten korrigieren", self.CORRECT)]
+			buttons = [("\u2190 Halbzeitpause", PHASE_BREAK), ("\u2192 Spiel beenden", self.ASK_END)]
+			if c.time_remaining == 0:    # abgelaufen: die Uhr startet nicht mehr
+				index = len(options) + 1
 		else:
-			options.append((f"Springe: {PHASE_NAMES[c.phase + 1]}", c.phase + 1))
-		self._open(PHASE_NAMES[c.phase], options)
+			options = [("Abbrechen", self.CANCEL), (f"Zurück: {PHASE_NAMES[PHASE_SECOND_HALF]}", PHASE_SECOND_HALF),
+					   ("Springe: Neues Spiel", PHASE_PREP)]
+		self._open(PHASE_NAMES[c.phase], options, buttons=buttons, index=index)
+
+	def _ask(self, title: str, question: tuple, action):
+		"""Nachfrage mit den Knöpfen Nein (vorgewählt) und Ja."""
+		self._open(title, [], buttons=[("Nein", self.NO), ("Ja", action)], question=question)
+
+	@property
+	def _stays_open(self) -> bool:
+		"""Pausenmenü und das Menü nach Ablauf der 2. Halbzeit schließen nicht von selbst."""
+		c = self.c
+		return self.notice or (not self.question and (
+			c.phase == PHASE_BREAK or (c.phase == PHASE_SECOND_HALF and c.time_remaining == 0)))
+
+	def _half_end(self):
+		"""Halbzeit abgelaufen und nichts offen: nach HALF_END_MENU_SEC ohne Eingabe weiter."""
+		c = self.c
+		if not self._end_armed or c.phase not in GAME_PHASES or c.time_remaining > 0 \
+				or time.monotonic() - self._idle_since < HALF_END_MENU_SEC:
+			return
+		self._end_armed = False
+		if c.phase == PHASE_FIRST_HALF:
+			c.set_phase(PHASE_BREAK, "Halbzeit abgelaufen")   # update() öffnet das Pausenmenü
+		else:
+			self._open_phase_dialog()
 
 	def _execute(self, action):
 		c = self.c
@@ -599,14 +666,20 @@ class PhaseSelector:
 		if action == self.SWAP:
 			c.sides_swapped = not c.sides_swapped
 			print(f"[LOG] Toranzeige {'getauscht' if c.sides_swapped else 'wieder normal'}.")
-			self._open_phase_dialog()     # offen lassen, "Springe: 2. Halbzeit" ist als Nächstes dran
-			self.index = len(self.options) - 1
+			self._open_phase_dialog()     # offen lassen, "-> 2. Halbzeit" ist als Nächstes dran
 		elif action == self.CORRECT:
 			self.correction = TimeCorrection(c)
+		elif action == self.ASK_ABORT:
+			self._ask("Spiel abbrechen", ("Spiel wirklich", "abbrechen?"), self.RESET)
+		elif action == self.ASK_END:
+			self._ask("Spiel beenden", ("Spiel wirklich", "beenden?"), PHASE_END)
+		elif action == self.NO:
+			self._open_phase_dialog()     # zurück in das Menü, aus dem gefragt wurde
 		elif action == self.RESET:
 			c.set_phase(PHASE_PREP, "Drehgeber, bestätigt")
-		elif action == PHASE_PREP and c.needs_reset_confirm():
-			self._open("Spiel zurücksetzen?", [("Nein, abbrechen", self.CANCEL), ("Ja, alles löschen", self.RESET)])
+		elif action == self.SETUP:
+			c.set_phase(PHASE_PREP, "Drehgeber", keep_names=True)
+			self.show_summary()
 		elif action != self.CANCEL:
 			c.set_phase(action, "Drehgeber")
 
@@ -615,6 +688,9 @@ class PhaseSelector:
 		if c.phase != self._known_phase:      # von außen geändert (Simulation, übernommenes Spiel)
 			self.close()
 		self.blocked = bool(steps or pressed) and not enabled
+		busy = self.view() is not None        # ein Menü war offen: danach zählt die Wartezeit neu
+		if c.is_running:
+			self._end_armed = True
 		if not enabled:
 			self.close()
 		elif self.summary:
@@ -631,18 +707,21 @@ class PhaseSelector:
 		elif self.correction is not None:
 			result = self.correction.update(steps, pressed)
 			if result:
-				reenabled = result == TimeCorrection.APPLY and self.correction.reenabled_shot
+				started = self.correction.shot_started
 				self.correction = None
-				self.back_to_panel = not reenabled      # sonst erst nach OK auf den Shot-Clock-Hinweis
-				if reenabled:
+				self.back_to_panel = not started        # sonst erst nach OK auf den Shot-Clock-Hinweis
+				if started:
 					self._open("Hinweis", [("OK", self.CANCEL)], notice=True)
-					self.notice_lines = ("Spielzeit wurde", "geändert. Dadurch", "wird die Shotclock",
-										 "wieder aktiviert.")
+					self.notice_lines = (f"Shot Clock geändert: {c.shot_clock} s", "Sie startet nach dem",
+										 "Timeout automatisch", "mit der Spielzeit.")
 		elif self.options:
 			if steps or pressed:
 				self._last_input = time.monotonic()
-			elif not self.notice and time.monotonic() - self._last_input > DIALOG_TIMEOUT_SEC:
-				self.close()
+			elif not self._stays_open and time.monotonic() - self._last_input > DIALOG_TIMEOUT_SEC:
+				if self.question and c.phase == PHASE_BREAK:
+					self._open_phase_dialog()     # gilt als Nein, das Pausenmenü bleibt offen
+				else:
+					self.close()
 			if steps:
 				self.index = max(0, min(len(self.options) - 1, self.index + steps))
 			if pressed:
@@ -654,7 +733,13 @@ class PhaseSelector:
 				self._open_phase_dialog()
 		elif c.phase == PHASE_PREP and time.monotonic() - self._idle_since >= SUMMARY_AFTER_SEC:
 			self.show_summary()                # Phase 1: nach 5 s ohne Eingabe von selbst
-		if steps or pressed or c.phase != PHASE_PREP or c.phase != self._known_phase:
+		else:
+			self._half_end()
+		entered = c.phase != self._known_phase
+		if entered and c.phase == PHASE_BREAK and enabled:
+			self._open_phase_dialog()          # die Pause beginnt immer mit ihrem Menü
+		waiting = c.phase == PHASE_PREP or (c.phase in GAME_PHASES and c.time_remaining == 0)
+		if steps or pressed or entered or not waiting or (busy and c.phase in GAME_PHASES):
 			self._idle_since = time.monotonic()
 		self._known_phase = c.phase
 
@@ -668,9 +753,17 @@ class PhaseSelector:
 			return ("notice", self.title, self.notice_lines, "OK")
 		if self.options:
 			hint = "Drehen = wählen, Drücken = OK"
-			if self.c.phase == PHASE_BREAK and self.c.sides_swapped:
-				hint = "Spielrichtung ist gewechselt\n" + hint
-			return ("list", self.title, tuple((text, "") for text, _a in self.options), self.index, False, hint)
+			count = len(self.options) - self.buttons
+			rows = tuple((text, "") for text, _a in self.options[:count])
+			buttons = tuple(text for text, _a in self.options[count:])
+			button = self.index - count if self.index >= count else None
+			if self.question:
+				return ("ask", self.title, self.question, button, buttons, hint)
+			if not buttons:
+				return ("list", self.title, rows, self.index, False, hint)
+			if self.c.phase == PHASE_BREAK:
+				hint = f"Seiten gewechselt: {'JA' if self.c.sides_swapped else 'NEIN'}"
+			return ("summary", self.title, rows, button, buttons, hint, self.index if button is None else None, False)
 		return None
 
 
@@ -993,26 +1086,27 @@ class SettingsMenu:
 			return ("list", f"{self.SIDES[self.team]} wählen", rows, self.choice - first, False,
 					f"Drehen = wählen, Drücken = OK   ({self.choice + 1}/{len(self.names)})")
 		editing = self.choice is not None
-		rows = [(self.SIDES[t], self.draft[key] or f"Team {t}", False, GOOD if self.draft[key] else "red")
+		rows = [(self.SIDES[t], self.draft[key] or f"Team {t}", False, GOOD if self.draft[key] else "red", True)
 				for t, key in ((1, "name1"), (2, "name2"))]
 		for i, (key, label, choices, _default, unit) in enumerate(SETTINGS, start=len(self.TEAM_KEYS)):
 			value = f"{choices[self.choice] if editing and i == self.row else self.draft[key]} {unit}"
-			rows.append((label, f"< {value} >" if editing and i == self.row else value, False, GOOD))
+			rows.append((label, f"< {value} >" if editing and i == self.row else value, False, GOOD, True))
 		button = self.row - self.CANCEL_ROW if self.row >= self.CANCEL_ROW else None
 		hint = "Drehen = ändern, Drücken = übernehmen" if editing else (
 			"Änderungen verwerfen" if self.row == self.CANCEL_ROW else
 			"Änderungen übernehmen" if self.row == self.APPLY_ROW else "Drehen = wählen, Drücken = OK")
-		return ("summary", "Einstellungen", tuple(rows), button, ("Abbrechen", "Übernehmen"), hint,
+		return ("summary", "Einstellung ändern", tuple(rows), button, ("Abbrechen", "Übernehmen"), hint,
 				self.row if button is None else None, editing)
 
 
 GOOD = "#22dd44"   # Grün für eingestellte Werte (PIL-"green" ist auf dem Display zu dunkel)
+ON_YELLOW = {GOOD: "#005a10", "red": "#c00000"}   # dieselben Farben, lesbar auf gelbem Grund
 
 
-# Auswahl in der Übersicht, links herum: Zeile "General Setup", Knopf Ändern, Knopf Übernehmen
+# Auswahl in der Übersicht, links herum: Zeile "General Setup", Knopf Ändern, Knopf -> 1. Halbzeit
 SUMMARY_SETUP, SUMMARY_CHANGE, SUMMARY_APPLY = 0, 1, 2
-SUMMARY_BUTTONS = ("Ändern", "Übernehmen")
-SUMMARY_HINTS = ("WLAN: {} - weitere Einstellungen", "Einstellungen ändern", "weiter zur 1. Halbzeit")
+SUMMARY_BUTTONS = ("Ändern", "\u2192 1. Halbzeit")
+SUMMARY_HINTS = ("WLAN: {} - weitere Einstellungen", "Einstellung ändern", "weiter zur 1. Halbzeit")
 
 
 def summary_view(controller, button: int, setup_info: str = ""):
@@ -1140,10 +1234,10 @@ class ScoreboardController:
 		self.shot_running = False
 		print("[LOG] Spielstand und Uhrzeit zurückgesetzt.")
 
-	def set_phase(self, new_phase: int, source: str = ""):
+	def set_phase(self, new_phase: int, source: str = "", keep_names: bool = False):
 		"""Wechselt die Spielphase und führt die zugehörigen Aktionen aus.
 		Einzige Stelle für Phasenwechsel - genutzt von Drehgeber, Reset-Taster und Simulation.
-		  1 Vorbereitung : komplettes Zurücksetzen
+		  1 Vorbereitung : komplettes Zurücksetzen (keep_names: Teamnamen bleiben)
 		  2 1. Halbzeit  : Uhr auf volle Halbzeitlänge (Tore bleiben); war die Halbzeit in diesem Spiel
 		                   schon einmal dran, kommen ihre alte Restzeit und Shot Clock zurück (ebenso 4)
 		  3 Pause        : Uhr gestoppt, Panel zeigt --:--, Seitentausch (SIDE_SWAP_MODE)
@@ -1152,7 +1246,8 @@ class ScoreboardController:
 		new_phase = max(PHASE_PREP, min(PHASE_END, int(new_phase)))
 		old_phase = self.phase
 		if new_phase == PHASE_PREP:
-			self.settings.update(name1="", name2="")   # neues Spiel: wieder "Team 1" / "Team 2"
+			if not keep_names:
+				self.settings.update(name1="", name2="")   # neues Spiel: wieder "Team 1" / "Team 2"
 			self.apply_settings()   # neues Spiel: Werte aus dem Menü
 			self.reset_game()
 		else:
@@ -1388,9 +1483,10 @@ class DisplayManager:
 				self.font_large	= ImageFont.truetype("DejaVuSans-Bold.ttf", 38)
 				self.font_xlarge = ImageFont.truetype("DejaVuSans-Bold.ttf", 45)
 				self.font_button = ImageFont.truetype("DejaVuSans-Bold.ttf", 19)   # Knöpfe, wenn font_mid zu breit ist
+				self.font_narrow = ImageFont.truetype("DejaVuSans-Bold.ttf", 15)   # ... und wenn auch das nicht passt
 			except Exception:
 				self.font_small = self.font_mid = self.font_large = self.font_xlarge = ImageFont.load_default()
-				self.font_button = self.font_mid
+				self.font_button = self.font_narrow = self.font_mid
 
 			print("ILI9341 Display erfolgreich initialisiert.")
 		except Exception as e:
@@ -1424,20 +1520,23 @@ class DisplayManager:
 		"""Menü, Namenseingabe Zusammenfassung und Auswahlfenster über das ganze Display.
 		("list", Titel, Zeilen, gewählte Zeile oder None, wird geändert?, Hinweis) oder
 		("summary", Titel, Zeilen, gewählter Button, Buttons, Hinweis[, gewählte Zeile, wird geändert?]) oder
+		("ask", Titel, Textzeilen, gewählter Button, Buttons, Hinweis) - Nachfrage oder
 		("edit", Titel, Text, gewähltes Zeichen, Hinweis, Hinweis, Fehler?) oder
 		("textedit", Titel, Text, gewählte Auswahl, Zeichengruppe, Zähler, Hinweis, Hinweis, Fehler?) oder
 		("hint", Titel, Zeilen, Balkenstufe 1..PANEL_HINT_STEPS) oder
 		("notice", Titel, Zeilen, Button) - Hinweis, der mit dem Button quittiert wird.
-		Eine Zeile ist (Text, Wert) oder (Text, Wert, durchgestrichen?[, Farbe des Werts])."""
+		Eine Zeile ist (Text, Wert) oder (Text, Wert, durchgestrichen?[, Farbe des Werts[, Rahmen?]]).
+		Mit Rahmen = änderbarer Wert: nur er ist gelb umrandet, gewählt gelb gefüllt, nicht die ganze Zeile."""
 		with canvas(self.device) as draw:
 			draw.rectangle((0, 0, 320, 240), fill="black")
 			draw.text((15, 8), menu[1], fill="yellow", font=self.font_mid)
 			draw.line((10, 38, 310, 38), fill="gray")
 			if menu[0] == "notice":
 				_kind, _title, lines, button = menu
+				wide = any(draw.textlength(line, font=self.font_mid) > 304 for line in lines)
+				font = self.font_button if wide else self.font_mid
 				for i, line in enumerate(lines):
-					draw.text((160 - draw.textlength(line, font=self.font_mid) / 2, 50 + i * 30), line,
-							  fill="white", font=self.font_mid)
+					draw.text((160 - draw.textlength(line, font=font) / 2, 50 + i * 30), line, fill="white", font=font)
 				draw.rectangle((86, 182, 234, 213), fill="yellow", outline="yellow", width=2)
 				draw.text((160 - draw.textlength(button, font=self.font_mid) / 2, 184), button, fill="black", font=self.font_mid)
 				return
@@ -1481,13 +1580,17 @@ class DisplayManager:
 				draw.text((15, 212), hint2, fill="red" if error else "white", font=self.font_small)
 				return
 			_kind, _title, rows, selected, editing, hint = menu[:6]   # "summary" kann zwei Werte mehr haben
-			if menu[0] == "summary":
+			if menu[0] == "ask":
+				for i, line in enumerate(rows):
+					draw.text((160 - draw.textlength(line, font=self.font_mid) / 2, 75 + i * 34), line,
+							  fill="white", font=self.font_mid)
+				rows = ()
+			if menu[0] in ("summary", "ask"):
 				# zwei Buttons nebeneinander, Breite nach Textlänge (304 px Platz, 8 px Abstand)
-				font = self.font_mid
-				widths = [draw.textlength(t, font=font) for t in editing]
-				if (296 - sum(widths)) / len(editing) < 20:          # zu eng: kleinere Schrift
-					font = self.font_button
+				for font in (self.font_mid, self.font_button, self.font_narrow):   # zu eng: kleinere Schrift
 					widths = [draw.textlength(t, font=font) for t in editing]
+					if (296 - sum(widths)) / len(editing) >= 12:
+						break
 				spare = (296 - sum(widths)) / len(editing)
 				x = 8
 				for i, text in enumerate(editing):
@@ -1503,14 +1606,21 @@ class DisplayManager:
 				struck = extra[:1]                   # Zeile durchgestrichen?
 				y = 45 + i * pitch
 				active = i == selected
-				if active:
+				boxed = len(extra) > 2 and extra[2]
+				value_w = draw.textlength(value, font=self.font_mid)
+				if boxed:
+					draw.rectangle((294 - value_w, y - 2, 312, y + min(29, pitch - 4)),
+								   fill="yellow" if active else "black", outline="yellow", width=2)
+				elif active:
 					draw.rectangle((8, y - 2, 312, y + min(29, pitch - 4)), fill="black" if editing else "yellow", outline="yellow", width=2)
 				color = "white" if not active else ("yellow" if editing else "black")
 				value_color = extra[1] if len(extra) > 1 and not active else color
+				if boxed:
+					color = "white"
+					value_color = ON_YELLOW.get(extra[1], "black") if active else extra[1]
 				if any(struck):
 					color = "black" if active else "gray"
-				value_w = draw.textlength(value, font=self.font_mid)
-				room = 302 - value_w - (12 if value else 0) - 18     # Text darf den Wert nicht überdecken
+				room = 302 - value_w - (16 if value else 0) - 18     # Text darf den Wert nicht überdecken
 				if draw.textlength(label, font=self.font_mid) > room:
 					while label and draw.textlength(label + "\u2026", font=self.font_mid) > room:
 						label = label[:-1]
@@ -1847,8 +1957,7 @@ def main(sim_file=None):
 
 			# 3c. Halbzeit betreten (oder Spiel übernommen): ab jetzt gelten die Taster am Panel
 			if controller.phase != panel_hint_phase:
-				# aus der Halbzeitpause in die 2. Halbzeit: Laufschrift, bis die Uhr läuft
-				start_marquee = panel_hint_phase == PHASE_BREAK and controller.phase == PHASE_SECOND_HALF
+				start_marquee = controller.phase in GAME_PHASES     # Laufschrift, bis die Uhr läuft
 				panel_hint_phase = controller.phase
 				if controller.phase in GAME_PHASES and not controller.simulation_active:
 					panel_hint_until = time.monotonic() + PANEL_HINT_SEC
@@ -1857,7 +1966,8 @@ def main(sim_file=None):
 			if controller.is_running:
 				panel_hint_until = 0.0      # Anpfiff: Spielzeit sofort zeigen
 				start_marquee = False
-			display_thread.marquee = START_MARQUEE_TEXT if start_marquee and not controller.simulation_active else None
+			show_marquee = start_marquee and controller.time_remaining > 0 and not controller.simulation_active
+			display_thread.marquee = START_MARQUEE_TEXT.format(PHASE_NAMES[controller.phase]) if show_marquee else None
 
 			# 4. Taster-LEDs und Phasen-LEDs
 			panel.set_leds(button_led_states(controller, button_ui))
