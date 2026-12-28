@@ -611,14 +611,15 @@ class PhaseSelector:
 		c = self.c
 		buttons, index = [], 0           # oben steht der harmlose Eintrag, er ist meist vorgewählt
 		if c.phase == PHASE_FIRST_HALF:
-			options = [("Zeiten korrigieren", self.CORRECT)]
-			if c.needs_reset_confirm():  # zurück ins Spiel: Uhr starten oder DIALOG_TIMEOUT_SEC warten
+			options = [("Zurück zum Spiel", self.CANCEL), ("Zeiten korrigieren", self.CORRECT)]
+			if c.needs_reset_confirm():
 				options.append(("Spiel abbrechen", self.ASK_ABORT))
 				buttons = [("\u2190 Einstellungen", self.ASK_SETUP), ("\u2192 Halbzeitpause", PHASE_BREAK)]
 			else:                        # vor dem Anpfiff geht nichts verloren: keine Nachfrage
 				options.append(("\u2192 Halbzeitpause", PHASE_BREAK))
 				buttons = [("\u2190 Einstellungen", self.SETUP), ("\u2192 1. Halbzeit", self.CANCEL)]
-			index = len(options) + 1
+			if c.time_remaining == 0:    # abgelaufen: die Uhr startet nicht mehr
+				index = len(options) + 1
 		elif c.phase == PHASE_BREAK:
 			options = [("Menü verlassen", self.CANCEL)]
 			if SIDE_SWAP_MODE == "manual":
