@@ -611,19 +611,21 @@ class PhaseSelector:
 		c = self.c
 		buttons, index = [], 0           # oben steht der harmlose Eintrag, er ist meist vorgewählt
 		if c.phase == PHASE_FIRST_HALF:
-			options = [("Zurück zum Spiel", self.CANCEL), ("Zeiten korrigieren", self.CORRECT),
-					   ("\u2192 Halbzeitpause", PHASE_BREAK)]
+			options = [("Zeiten korrigieren", self.CORRECT), ("\u2192 Halbzeitpause", PHASE_BREAK)]
 			if c.needs_reset_confirm():
-				options.append(("Spiel abbrechen", self.ASK_ABORT))
-			else:                        # noch nichts passiert: Einstellungen und Namen bleiben
-				options.append(("Zurück: Einstellungen", self.SETUP))
+				options = [("Zurück zum Spiel", self.CANCEL), *options, ("Spiel abbrechen", self.ASK_ABORT)]
+			else:                        # vor dem Anpfiff: Einstellungen und Namen bleiben
+				buttons = [("\u2190 Einstellungen", self.SETUP), ("\u2192 1. Halbzeit", self.CANCEL)]
+				index = len(options) + 1
 		elif c.phase == PHASE_BREAK:
 			options = [("Menü verlassen", self.CANCEL)]
 			if SIDE_SWAP_MODE == "manual":
 				options.append(("Seiten wechseln", self.SWAP))
 			options.append(("Spiel abbrechen", self.ASK_ABORT))
 			buttons = [("\u2190 1. Halbzeit", PHASE_FIRST_HALF), ("\u2192 2. Halbzeit", PHASE_SECOND_HALF)]
-			index = len(options) + 1
+			# Seiten wechseln ist zuerst dran, danach geht es mit der 2. Halbzeit weiter
+			swap_first = SIDE_SWAP_MODE == "manual" and not c.sides_swapped
+			index = 1 if swap_first else len(options) + 1
 		elif c.phase == PHASE_SECOND_HALF:
 			options = [("Zurück zum Spiel", self.CANCEL), ("Zeiten korrigieren", self.CORRECT)]
 			buttons = [("\u2190 Halbzeitpause", PHASE_BREAK), ("\u2192 Spiel beenden", self.ASK_END)]
@@ -723,7 +725,11 @@ class PhaseSelector:
 				else:
 					self.close()
 			if steps:
-				self.index = max(0, min(len(self.options) - 1, self.index + steps))
+				index = max(0, min(len(self.options) - 1, self.index + steps))
+				first_button = len(self.options) - self.buttons
+				if c.phase == PHASE_BREAK and self.index < first_button <= index:
+					index = len(self.options) - 1     # von oben kommend: gleich "-> 2. Halbzeit"
+				self.index = index
 			if pressed:
 				self._execute(self.options[self.index][1])
 		elif steps or pressed:                # öffnet nur, wählt noch nichts aus
