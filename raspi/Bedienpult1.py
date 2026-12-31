@@ -118,6 +118,7 @@ from simulation import SimulationRunner
 from teamnamen import Keyboard, LETTERS, NameEditor, NameStore, is_valid
 from wlan import WlanManager          # WLAN im Hintergrund, verbindet gespeicherte Netze selbst
 from general_setup import GeneralSetupMenu
+from webanzeige import start_web      # Spielstand live im Browser
 
 
 
@@ -1476,6 +1477,35 @@ class ScoreboardController:
 					self.shot_running = False
 					print("[LOG] Shot Clock abgelaufen!")
 
+class CachedFont(ImageFont.FreeTypeFont):
+	"""Schrift, die sich fertig berechnete Texte merkt. Das Berechnen ist auf dem Pi Zero der teuerste Teil
+	eines Bildes, und von Bild zu Bild ändern sich nur wenige Texte."""
+	MAX_TEXTS = 200
+
+	def __init__(self, *args, **kwargs):
+		super().__init__(*args, **kwargs)
+		self._masks, self._lengths = {}, {}
+
+	@classmethod
+	def load(cls, name: str, size: int):
+		"""Nur truetype() sucht die Datei auch in den Schriftordnern des Systems."""
+		return cls(ImageFont.truetype(name, size).path, size)
+
+	def _cached(self, cache: dict, func, args, kwargs):
+		key = (args, tuple(sorted(kwargs.items())))
+		if key not in cache:
+			if len(cache) >= self.MAX_TEXTS:
+				cache.pop(next(iter(cache)))        # ältesten Eintrag verwerfen
+			cache[key] = func(*args, **kwargs)
+		return cache[key]
+
+	def getmask2(self, *args, **kwargs):
+		return self._cached(self._masks, super().getmask2, args, kwargs)
+
+	def getlength(self, *args, **kwargs):
+		return self._cached(self._lengths, super().getlength, args, kwargs)
+
+
 class DisplayManager:
 	"""Verwaltet das Rendering auf dem ILI9341 TFT-Grafikdisplay via luma.lcd[cite: 5]."""
 
@@ -1488,12 +1518,12 @@ class DisplayManager:
 			self.device.backlight(True)
 
 			try:
-				self.font_small = ImageFont.truetype("DejaVuSans-Bold.ttf", 12)
-				self.font_mid 	= ImageFont.truetype("DejaVuSans-Bold.ttf", 22)
-				self.font_large	= ImageFont.truetype("DejaVuSans-Bold.ttf", 38)
-				self.font_xlarge = ImageFont.truetype("DejaVuSans-Bold.ttf", 45)
-				self.font_button = ImageFont.truetype("DejaVuSans-Bold.ttf", 19)   # Knöpfe, wenn font_mid zu breit ist
-				self.font_narrow = ImageFont.truetype("DejaVuSans-Bold.ttf", 15)   # ... und wenn auch das nicht passt
+				self.font_small = CachedFont.load("DejaVuSans-Bold.ttf", 12)
+				self.font_mid 	= CachedFont.load("DejaVuSans-Bold.ttf", 22)
+				self.font_large	= CachedFont.load("DejaVuSans-Bold.ttf", 38)
+				self.font_xlarge = CachedFont.load("DejaVuSans-Bold.ttf", 45)
+				self.font_button = CachedFont.load("DejaVuSans-Bold.ttf", 19)   # Knöpfe, wenn font_mid zu breit ist
+				self.font_narrow = CachedFont.load("DejaVuSans-Bold.ttf", 15)   # ... und wenn auch das nicht passt
 			except Exception:
 				self.font_small = self.font_mid = self.font_large = self.font_xlarge = ImageFont.load_default()
 				self.font_button = self.font_narrow = self.font_mid
@@ -1698,7 +1728,7 @@ class DisplayManager:
 			}
 			if marquee:
 				width = draw.textlength(marquee, font=self.font_mid)
-				x = 320 - (time.monotonic() * MARQUEE_PX_PER_SEC) % (320 + width)   # von rechts nach links
+				x = int(320 - (time.monotonic() * MARQUEE_PX_PER_SEC) % (320 + width))   # ganze Pixel: CachedFont; von rechts nach links
 				draw.text((x, 145), marquee, fill="yellow", font=self.font_mid)
 			else:
 				draw.text((80, 145), "Strafzeiten", fill="grey", font=self.font_mid)
@@ -1771,7 +1801,8 @@ class DisplayThread(threading.Thread):
 			except Exception as e:
 				print(f"Fehler beim Zeichnen des Displays: {e}")
 				time.sleep(1)
-			self._stop_evt.wait(0.02)
+			# Laufschrift: höchstens etwa 8 Bilder/s, damit Taster und Drehregler genug Rechenzeit behalten
+			self._stop_evt.wait(0.08 if marquee and not menu else 0.02)
 
 	def stop(self):
 		self._stop_evt.set()
@@ -1870,7 +1901,8 @@ def main(sim_file=None):
 	selector = PhaseSelector(controller)
 	menu = SettingsMenu(controller)
 	wlan = WlanManager()                  # startet sofort; verbindet gespeicherte Netze automatisch
-	setup_menu = GeneralSetupMenu(wlan, menu.keyboard)   # eine Tastatur für beide Menüs
+	web = start_web(controller)           # Web-Anzeige http://<IP>:8080 (läuft auch in der Simulation)
+	setup_menu = GeneralSetupMenu(wlan, menu.keyboard, web)   # eine Tastatur für beide Menüs
 	selector.setup_info = setup_menu.status_text           # WLAN-Status in der Zeile "General Setup"
 	shutdown_requested = False
 
@@ -2027,6 +2059,7 @@ def main(sim_file=None):
 		panel.off()                  # Taster-LEDs aus
 		menu.keyboard.close()
 		wlan.stop()
+		web.stop()
 		encoder.close()
 		GPIO.cleanup()
 		print("GPIOs freigegeben.")

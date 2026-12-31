@@ -56,6 +56,10 @@ LAN_GATEWAY="${LAN_GATEWAY:-192.168.1.1}"
 LAN_DNS="${LAN_DNS:-192.168.1.1}"
 LAN_ROUTE_METRIC="${LAN_ROUTE_METRIC:-700}"
 WIFI_COUNTRY="${WIFI_COUNTRY:-DE}"
+HOTSPOT_SERVICE="kanupolo-hotspot.service"          # Zuschauer-WLAN, gesteuert von hotspot.py
+HOTSPOT_HELPER="/usr/local/sbin/kanupolo-hotspot"
+HOTSPOT_SUDO_RULE="/etc/sudoers.d/021-kanupolo-hotspot"
+LOGIND_CONF="/etc/systemd/logind.conf.d/50-kanupolo.conf"
 POLKIT_RULE="/etc/polkit-1/rules.d/50-kanupolo-networkmanager.rules"
 
 # GPIOs (BCM), die von Display, I2C, SPI, Tastern und Schaltern belegt sind
@@ -76,7 +80,7 @@ PIP_TEST_PACKAGES=(                                # nur für die Testskripte il
 # =============================================================================
 # SCHRITTE: Reihenfolge und Beschreibung
 # =============================================================================
-DEFAULT_STEPS=(packages interfaces bootled python software service shutdown network)
+DEFAULT_STEPS=(packages interfaces bootled python software service shutdown network hotspot spielstand)
 OPTIONAL_STEPS=(testtools)
 
 declare -A STEP_INFO=(
@@ -88,6 +92,8 @@ declare -A STEP_INFO=(
 	[service]="Autostart-Dienst ${SERVICE_NAME} (watchdog.py) einrichten"
 	[shutdown]="Herunterfahren per Drehregler erlauben (sudo-Regel) + Backlight danach aus"
 	[network]="WLAN für das Bedienpult freigeben (polkit), Land ${WIFI_COUNTRY}, feste IP ${LAN_ADDRESS} an ${LAN_DEVICE}"
+	[hotspot]="Zuschauer-WLAN (WLAN Live View): Dienst ${HOTSPOT_SERVICE} und sudo-Regel"
+	[spielstand]="Gesicherten Spielstand beim Abmelden von ssh behalten (logind: RemoveIPC=no)"
 	[testtools]="(optional) Adafruit-Bibliotheken für die ILI9341-Testskripte"
 )
 
@@ -308,7 +314,7 @@ Trotzdem überschreiben?"; then
 	# Dateien, die dabei überschrieben würden, werden vorher gesichert.
 	local backup_dir="${PI_HOME}/backup/${RUN_STAMP}"
 	as_user rsync -a --backup --backup-dir="$backup_dir" "${keep[@]}" \
-		--exclude='TeamNamen.ini*' --exclude='Einstellungen.ini*' --exclude='__pycache__/' --exclude='.DS_Store' --exclude='._*' \
+		--exclude='TeamNamen.ini*' --exclude='Einstellungen.ini*' --exclude='WebAnzeige.ini*' --exclude='__pycache__/' --exclude='.DS_Store' --exclude='._*' \
 		"${REPO_DIR}/raspi/" "${DEPLOY_DIR}/"
 	[[ -d "$backup_dir" ]] && log "Überschriebene Dateien gesichert in ${backup_dir}"
 	ok "Skripte nach ${DEPLOY_DIR} kopiert."
@@ -477,6 +483,83 @@ Eine ssh-Verbindung kann dabei kurz hängen."; then
 	ok "${LAN_DEVICE}: feste IP ${LAN_ADDRESS} (vorher gesichert in /root/kanupolo-lan-vorher.${RUN_STAMP}.txt)"
 }
 
+step_hotspot() {
+	command -v nmcli >/dev/null 2>&1 || die "nmcli fehlt - NetworkManager ist nicht installiert."
+	apt_install dnsmasq-base nftables iw
+	local src="${DEPLOY_DIR}/kanupolo-hotspot.sh"
+	[[ -f "$src" ]] || die "${src} fehlt - zuerst Schritt 'software'."
+	bash -n "$src" || die "${src} ist fehlerhaft - nichts geändert."
+
+	# 1. Skript: Es läuft als root und darf deshalb nicht dem Benutzer gehören
+	if cmp -s "$src" "$HOTSPOT_HELPER"; then
+		ok "${HOTSPOT_HELPER} ist aktuell."
+	else
+		install -m 0755 -o root -g root "$src" "$HOTSPOT_HELPER"
+		ok "Hotspot-Skript installiert: ${HOTSPOT_HELPER}"
+	fi
+
+	# 2. Dienst: startet nicht beim Booten, das Bedienpult schaltet ihn
+	local unit="/etc/systemd/system/${HOTSPOT_SERVICE}" content
+	content="# Angelegt von setup.sh (Schritt hotspot)
+[Unit]
+Description=Zuschauer-WLAN des Kanupolo-Bedienpults
+After=NetworkManager.service
+
+[Service]
+Type=simple
+Environment=KANUPOLO_CONFIG=${DEPLOY_DIR}/WebAnzeige.ini
+ExecStart=${HOTSPOT_HELPER}
+ExecStopPost=${HOTSPOT_HELPER} --aufraeumen
+Nice=10
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=20"
+	if [[ -f "$unit" && "$(cat "$unit")" == "$content" ]]; then
+		ok "${HOTSPOT_SERVICE} ist aktuell."
+	else
+		printf '%s\n' "$content" > "$unit"
+		systemctl daemon-reload
+		ok "${HOTSPOT_SERVICE} geschrieben."
+	fi
+
+	# 3. sudo-Regel: PI_USER darf genau diesen Dienst neu starten und stoppen
+	local rule_content tmp
+	rule_content="${PI_USER} ALL=(root) NOPASSWD: /usr/bin/systemctl --no-block restart ${HOTSPOT_SERVICE}, /usr/bin/systemctl --no-block stop ${HOTSPOT_SERVICE}"
+	if [[ -f "$HOTSPOT_SUDO_RULE" && "$(cat "$HOTSPOT_SUDO_RULE")" == "$rule_content" ]]; then
+		ok "sudo-Regel für den Hotspot ist aktuell."
+	else
+		tmp="$(mktemp)"
+		printf '%s\n' "$rule_content" > "$tmp"
+		visudo -cf "$tmp" >/dev/null || { rm -f "$tmp"; die "sudo-Regel ungültig - nichts geändert."; }
+		install -m 0440 -o root -g root "$tmp" "$HOTSPOT_SUDO_RULE"
+		rm -f "$tmp"
+		ok "sudo-Regel geschrieben: ${HOTSPOT_SUDO_RULE}"
+	fi
+	log "Das laufende Bedienpult schaltet den Hotspot in wenigen Sekunden ein (General Setup -> WLAN Live View)."
+}
+
+step_spielstand() {
+	# Bedienpult1.py sichert das laufende Spiel in /dev/shm. Ohne diese Einstellung löscht systemd-logind
+	# die Datei, sobald sich die letzte ssh-Sitzung des Benutzers abmeldet.
+	local content="# Angelegt von setup.sh (Schritt spielstand): Spielstand in /dev/shm behalten
+[Login]
+RemoveIPC=no"
+	if [[ -f "$LOGIND_CONF" && "$(cat "$LOGIND_CONF")" == "$content" ]]; then
+		ok "Einstellung ist schon vorhanden."
+	else
+		mkdir -p "$(dirname "$LOGIND_CONF")"
+		printf '%s\n' "$content" > "$LOGIND_CONF"
+		ok "Einstellung geschrieben: ${LOGIND_CONF}"
+	fi
+	systemctl reload systemd-logind 2>/dev/null || true
+	sleep 1
+	if [[ "$(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager RemoveIPC 2>/dev/null)" == "b false" ]]; then
+		ok "Der gesicherte Spielstand bleibt beim Abmelden erhalten."
+	else
+		need_reboot
+	fi
+}
+
 # =============================================================================
 # WEITERE AKTIONEN (nur im Menü)
 # =============================================================================
@@ -507,6 +590,8 @@ action_status() {
 	[[ -x /usr/lib/systemd/system-shutdown/kanupolo-backlight-off ]] && b=1 || b=0; status_line $b "Backlight nach dem Herunterfahren aus"
 	[[ -f "$POLKIT_RULE" ]] && b=1 || b=0; status_line $b "WLAN-Setup im Bedienpult erlaubt (polkit-Regel)"
 	[[ "$(nmcli radio wifi 2>/dev/null)" == "enabled" ]] && b=1 || b=0; status_line $b "WLAN eingeschaltet"
+	[[ -x "$HOTSPOT_HELPER" && -f "$HOTSPOT_SUDO_RULE" ]] && b=1 || b=0; status_line $b "Zuschauer-WLAN eingerichtet (${HOTSPOT_SERVICE}: $(systemctl is-active "$HOTSPOT_SERVICE" 2>/dev/null || true))"
+	[[ -f "$LOGIND_CONF" ]] && b=1 || b=0; status_line $b "Spielstand bleibt beim Abmelden von ssh erhalten"
 	local lan_con lan_method=""
 	lan_con="$(nmcli -g GENERAL.CONNECTION device show "$LAN_DEVICE" 2>/dev/null || true)"
 	[[ -n "$lan_con" ]] && lan_method="$(nmcli -g ipv4.method,ipv4.addresses connection show "$lan_con" 2>/dev/null | paste -sd' ' || true)"

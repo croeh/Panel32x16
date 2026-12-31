@@ -34,7 +34,9 @@ PROFILE_PREFIX = "Bedienpult WLAN: "
 ROUTE_METRIC = 600
 CONNECT_WAIT_SEC = 30          # Verbinden aus dem Menü
 AUTO_CONNECT_WAIT_SEC = 20     # automatisches Neuverbinden
-STATUS_EVERY_SEC = 5
+STATUS_EVERY_SEC = 5           # bei offenem WLAN-Setup; sonst so oft der schnelle Blick mit link_state()
+STATUS_FULL_SEC = 60           # vollständige Abfrage ohne Änderung (nmcli kostet auf dem Pi Zero je 0,3 s Rechenzeit)
+STATUS_FULL_OFFLINE_SEC = 20   # ebenso, solange keine Verbindung besteht
 AUTO_EVERY_SEC = 20
 AUTO_RETRY_SEC = 60            # ein Netz, das gerade nicht ging, so lange nicht automatisch probieren
 PING_HOST = "8.8.8.8"          # Internet-Test im WLAN-Setup
@@ -143,6 +145,15 @@ def scan(rescan: str = "yes") -> list:
 		if old is None or (in_use and not old["in_use"]) or (not old["in_use"] and signal > old["signal"]):
 			best[ssid] = {"ssid": ssid, "signal": signal, "security": security, "in_use": in_use}
 	return sorted(best.values(), key=lambda n: (-n["signal"], n["ssid"].lower()))
+
+
+def link_state() -> str:
+	"""Zustand der WLAN-Schnittstelle laut Kernel ("up", "down", ...), ohne einen Prozess zu starten."""
+	try:
+		with open(f"/sys/class/net/{IFACE}/operstate", encoding="ascii") as f:
+			return f.read().strip()
+	except OSError:
+		return ""
 
 
 def status() -> dict:
@@ -269,6 +280,8 @@ class WlanManager:
 		self._jobs = queue.Queue()
 		self._failed = {}              # SSID -> Zeitpunkt des letzten erfolglosen Auto-Versuchs
 		self._next_status = 0.0
+		self._full_at = float("-inf")  # letzte vollständige Statusabfrage
+		self._link = None              # link_state() dabei
 		self._next_auto = time.monotonic() + 3
 		self._stop = threading.Event()
 		self.available = shutil.which("nmcli") is not None   # am Mac (Simulation) ohne NetworkManager: aus
@@ -348,8 +361,10 @@ class WlanManager:
 						self._jobs.task_done()
 				now = time.monotonic()
 				if now >= self._next_status:
-					self.status = status()
 					self._next_status = now + STATUS_EVERY_SEC
+					every = STATUS_FULL_SEC if self.status.get("connected") else STATUS_FULL_OFFLINE_SEC
+					if self.hold_auto or link_state() != self._link or now - self._full_at >= every:
+						self._refresh()
 				if self.auto and not self.hold_auto and self._jobs.empty() and now >= self._next_auto:
 					self._next_auto = now + AUTO_EVERY_SEC
 					self._auto_connect()
@@ -365,6 +380,7 @@ class WlanManager:
 		print(f"[WLAN] {text}")
 
 	def _refresh(self):
+		self._link, self._full_at = link_state(), time.monotonic()    # vorher lesen: spätere Änderung fällt auf
 		self.status = status()
 		self._next_status = time.monotonic() + STATUS_EVERY_SEC
 

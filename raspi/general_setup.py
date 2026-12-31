@@ -6,6 +6,8 @@ Aufbau:
   General Setup
     WLAN-Setup        Status, WLAN ein/aus, Verbindung trennen, Internet testen (Ping 8.8.8.8),
                       Netz suchen, gespeicherte Netze (verbinden/löschen), anderes (verstecktes) Netz
+    WLAN Live View    Web-Anzeige ein/aus, Hotspot für Zuschauer ein/aus, Name des Hotspots, höchste Zahl der
+                      Zuschauer; der Hinweis zeigt Adresse und Zuschauer
     Zurück
 Drehregler: drehen = wählen, drücken = OK. USB-Tastatur: Pfeile = drehen, Enter = OK, Esc = zurück.
 Kennwörter und Netznamen werden mit texteingabe.TextEditor eingegeben (sichtbar).
@@ -16,6 +18,7 @@ Ansichten im Format von DisplayManager.render_menu ("list", "notice", "textedit"
 import time
 
 from texteingabe import TextEditor
+from webanzeige import HOTSPOT_IP, MAX_VIEWERS, own_ip
 from wlan import key_mgmt, needs_password
 
 MENU_TIMEOUT_SEC = 30          # ohne Eingabe schließen (nicht beim Warten auf eine Verbindung)
@@ -35,15 +38,17 @@ def short(text: str, n: int = LABEL_CHARS) -> str:
 
 
 class GeneralSetupMenu:
-	def __init__(self, wlan, keyboard):
+	def __init__(self, wlan, keyboard, web):
 		self.wlan = wlan                # wlan.WlanManager
+		self.web = web                  # webanzeige.WebDisplay
 		self.keyboard = keyboard        # teamnamen.Keyboard (gemeinsam mit dem Einstellungsmenü)
 		self.active = False
 		self.closed_by = ""
 		self.screen = "main"
 		self.index = 0
 		self.editor = None              # TextEditor, solange Text eingegeben wird
-		self.edit_purpose = ""          # "ssid" oder "password"
+		self.viewers_edit = None        # Zahl, solange "Max. Zuschauer" mit dem Drehregler geändert wird
+		self.edit_purpose = ""          # "ssid", "password" oder "hotspot"
 		self.target = {}                # Netz, um das es gerade geht: ssid, security, hidden, saved
 		self.options = []               # [(Text, Aktion)] für die Auswahl-Bildschirme
 		self.options_title = ""
@@ -61,7 +66,7 @@ class GeneralSetupMenu:
 		print(f"[LOG] General Setup geöffnet (Tastatur {'angeschlossen' if self.keyboard.connected else 'nicht gefunden'}).")
 
 	def close(self, reason: str):
-		self.active, self.editor, self.closed_by = False, None, reason
+		self.active, self.editor, self.viewers_edit, self.closed_by = False, None, None, reason
 		self.keyboard.text_mode = False
 		self.keyboard.close()
 		self.wlan.hold_auto = False
@@ -70,7 +75,7 @@ class GeneralSetupMenu:
 	def _go(self, screen: str, index: int = 0):
 		self.screen, self.index = screen, index
 		# solange das WLAN-Setup offen ist, nicht automatisch dazwischen verbinden
-		self.wlan.hold_auto = screen not in ("main",)
+		self.wlan.hold_auto = screen not in ("main", "live")
 
 	# --- Eingaben ---
 	def update(self, steps: int, pressed: bool):
@@ -98,6 +103,10 @@ class GeneralSetupMenu:
 		if self.editor is not None:
 			self.editor.key(key)
 			self._check_editor()
+		elif self.viewers_edit is not None and key in ("UP", "DOWN"):
+			self._turn(1 if key == "UP" else -1)        # Pfeil hoch = mehr
+		elif self.viewers_edit is not None and key == "ESC":
+			self.viewers_edit = None                    # Abbruch, alter Wert bleibt
 		elif key == "UP":
 			self._turn(-1)
 		elif key == "DOWN":
@@ -111,6 +120,9 @@ class GeneralSetupMenu:
 		if self.editor is not None:
 			self.editor.turn(steps)
 			return
+		if self.viewers_edit is not None:
+			self.viewers_edit = max(1, min(MAX_VIEWERS, self.viewers_edit + steps))
+			return
 		count = len(self._rows())
 		if count:
 			self.index = max(0, min(count - 1, self.index + steps))
@@ -118,7 +130,7 @@ class GeneralSetupMenu:
 	def _back(self):
 		if self.screen == "main":
 			self.close("Zurück")
-		elif self.screen in ("wlan",):
+		elif self.screen in ("wlan", "live"):
 			self._go("main")
 		elif self.screen in ("result", "wait"):
 			self._go("wlan")
@@ -133,7 +145,13 @@ class GeneralSetupMenu:
 		w = self.wlan
 		st = w.status
 		if self.screen == "main":
-			return [("WLAN-Setup", self._wlan_short(), "wlan"), ("Zurück", "", "close")]
+			return [("WLAN-Setup", self._wlan_short(), "wlan"),
+					("WLAN Live View", "Ein" if self.web.enabled else "Aus", "live"), ("Zurück", "", "close")]
+		if self.screen == "live":
+			return [("Web-Anzeige", "Ein" if self.web.enabled else "Aus", "web_toggle"),
+					("Hotspot", "Ein" if self.web.hotspot_enabled else "Aus", "hotspot_toggle"),
+					("Name", short(self.web.hotspot_name), "hotspot_name"),
+					("Max. Zuschauer", str(self.web.max_viewers) if self.viewers_edit is None else f"< {self.viewers_edit} >", "web_max"), ("Zurück", "", "main")]
 		if self.screen == "wlan":
 			return [
 				("WLAN", "Ein" if st.get("enabled") else "Aus", "toggle"),
@@ -187,8 +205,20 @@ class GeneralSetupMenu:
 		w = self.wlan
 		if action == "close":
 			self.close("Zurück")
-		elif action in ("main", "wlan"):
+		elif action in ("main", "wlan", "live"):
 			self._go(action)
+		elif action == "web_toggle":
+			self.web.set_enabled(not self.web.enabled)
+		elif action == "web_max":
+			if self.viewers_edit is None:
+				self.viewers_edit = self.web.max_viewers
+			else:
+				self.web.set_max_viewers(self.viewers_edit)
+				self.viewers_edit = None
+		elif action == "hotspot_toggle":
+			self.web.set_hotspot(not self.web.hotspot_enabled)
+		elif action == "hotspot_name":
+			self._edit("hotspot", "Name des Hotspots", text=self.web.hotspot_name, min_len=1, max_len=32)
 		elif action == "ping":
 			w.request_ping()
 			self.wait_for = "ping"
@@ -274,6 +304,11 @@ class GeneralSetupMenu:
 			return
 		self.editor = None
 		self.keyboard.text_mode = False
+		if self.edit_purpose == "hotspot":
+			if result is not False:
+				self.web.set_hotspot_name(result)
+			self._go("live", 2)                 # zurück auf die Zeile "Name"
+			return
 		if result is False:                     # Abbruch
 			self._go("wlan")
 			return
@@ -285,7 +320,23 @@ class GeneralSetupMenu:
 			self._connect(result)
 
 	# --- Anzeige ---
+	def _web_hint(self) -> str:                 # eine Zeile: Fünf Menüzeilen lassen nicht mehr Platz
+		if self.viewers_edit is not None:
+			return f"Drehen = 1 bis {MAX_VIEWERS}, Drücken = fertig"
+		if not self.web.enabled:
+			return "Web-Anzeige ist ausgeschaltet"
+		if self.web.error:
+			return "Fehler: Web-Anzeige läuft nicht"
+		count = f"{self.web.viewers}/{self.web.max_viewers} Zuschauer"
+		if self.web.hotspot_enabled:
+			status = self.web.hotspot.status if self.web.hotspot else "nicht eingerichtet"
+			return f"{HOTSPOT_IP}:{self.web.port}   {count}" if status == "an" else f"Hotspot: {status}"
+		ip = self.wlan.status.get("ip") or own_ip()
+		return f"{f'{ip}:{self.web.port}' if ip else 'kein Netz'}   {count}"
+
 	def _hint(self) -> str:
+		if self.screen == "live":
+			return self._web_hint()
 		w = self.wlan
 		if w.busy:
 			return w.busy
@@ -327,9 +378,9 @@ class GeneralSetupMenu:
 				lines = ("Nicht verbunden", short(ssid, 18), reason)
 			return ("notice", "WLAN", lines, "OK")
 		rows = self._rows()
-		title = {"main": "General Setup", "wlan": "WLAN-Setup", "scan": "Netz wählen",
+		title = {"main": "General Setup", "wlan": "WLAN-Setup", "live": "WLAN Live View", "scan": "Netz wählen",
 				 "saved": "Gespeicherte Netze", "options": self.options_title}.get(self.screen, "")
 		shown = [(text, value, False, GOOD) for text, value, _a in rows]
 		first = max(0, min(self.index - LIST_ROWS // 2, len(shown) - LIST_ROWS))
 		window = tuple(shown[first:first + LIST_ROWS])
-		return ("list", title, window, self.index - first, False, self._hint())
+		return ("list", title, window, self.index - first, self.viewers_edit is not None, self._hint())
