@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-hotspot.py - schaltet das Zuschauer-WLAN der Web-Anzeige (General Setup -> WLAN Live View).
+hotspot.py - schaltet das Zuschauer-WLAN der Web-Anzeige (General Setup -> Mobile Device).
 
 Den Hotspot selbst betreibt der Dienst kanupolo-hotspot.service (als root, siehe kanupolo-hotspot.sh, eingerichtet
 mit "setup.sh hotspot", das geht auch bei laufendem Bedienpult). Hier wird nur entschieden, wann er laufen soll. Name und Ein/Aus stehen in WebAnzeige.ini.

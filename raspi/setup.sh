@@ -92,7 +92,7 @@ declare -A STEP_INFO=(
 	[service]="Autostart-Dienst ${SERVICE_NAME} (watchdog.py) einrichten"
 	[shutdown]="Herunterfahren per Drehregler erlauben (sudo-Regel) + Backlight danach aus"
 	[network]="WLAN für das Bedienpult freigeben (polkit), Land ${WIFI_COUNTRY}, feste IP ${LAN_ADDRESS} an ${LAN_DEVICE}"
-	[hotspot]="Zuschauer-WLAN (WLAN Live View): Dienst ${HOTSPOT_SERVICE} und sudo-Regel"
+	[hotspot]="Zuschauer-WLAN (Mobile Device): Dienst ${HOTSPOT_SERVICE} und sudo-Regel"
 	[spielstand]="Gesicherten Spielstand beim Abmelden von ssh behalten (logind: RemoveIPC=no)"
 	[testtools]="(optional) Adafruit-Bibliotheken für die ILI9341-Testskripte"
 )
@@ -535,7 +535,7 @@ TimeoutStopSec=20"
 		rm -f "$tmp"
 		ok "sudo-Regel geschrieben: ${HOTSPOT_SUDO_RULE}"
 	fi
-	log "Das laufende Bedienpult schaltet den Hotspot in wenigen Sekunden ein (General Setup -> WLAN Live View)."
+	log "Das laufende Bedienpult schaltet den Hotspot in wenigen Sekunden ein (General Setup -> Mobile Device)."
 }
 
 step_spielstand() {

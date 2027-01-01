@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kanupolo-hotspot.sh - offenes Zuschauer-WLAN für die Web-Anzeige (WLAN Live View).
+# kanupolo-hotspot.sh - offenes Zuschauer-WLAN für die Web-Anzeige (Mobile Device).
 #
 # Läuft als root im Dienst kanupolo-hotspot.service. "setup.sh hotspot" kopiert das Skript nach
 # /usr/local/sbin/kanupolo-hotspot (gehört root); das Bedienpult darf den Dienst nur neu starten und stoppen.
