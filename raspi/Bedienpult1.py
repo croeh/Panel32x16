@@ -1564,11 +1564,26 @@ class DisplayManager:
 		("edit", Titel, Text, gewähltes Zeichen, Hinweis, Hinweis, Fehler?) oder
 		("textedit", Titel, Text, gewählte Auswahl, Zeichengruppe, Zähler, Hinweis, Hinweis, Fehler?) oder
 		("hint", Titel, Zeilen, Balkenstufe 1..PANEL_HINT_STEPS) oder
+		("qr", Zeilen des QR-Codes, Textzeilen rechts daneben) oder
 		("notice", Titel, Zeilen, Button) - Hinweis, der mit dem Button quittiert wird.
 		Eine Zeile ist (Text, Wert) oder (Text, Wert, durchgestrichen?[, Farbe des Werts[, Rahmen?]]).
 		Mit Rahmen = änderbarer Wert: nur er ist gelb umrandet, gewählt gelb gefüllt, nicht die ganze Zeile."""
 		with canvas(self.device) as draw:
 			draw.rectangle((0, 0, 320, 240), fill="black")
+			if menu[0] == "qr":
+				_kind, code, lines = menu
+				size = 236 // (len(code) + 8)              # 4 Felder weißer Rand ringsum sind vorgeschrieben
+				side = size * (len(code) + 8)
+				top = (240 - side) // 2
+				draw.rectangle((0, top, side - 1, top + side - 1), fill="white")
+				for y, row in enumerate(code):
+					for x, dark in enumerate(row):
+						if dark:
+							left, up = (x + 4) * size, top + (y + 4) * size
+							draw.rectangle((left, up, left + size - 1, up + size - 1), fill="black")
+				for i, line in enumerate(lines):
+					draw.text((side + 6, 20 + i * 24), line, fill="white" if i else "yellow", font=self.font_small)
+				return
 			draw.text((15, 8), menu[1], fill="yellow", font=self.font_mid)
 			draw.line((10, 38, 310, 38), fill="gray")
 			if menu[0] == "notice":

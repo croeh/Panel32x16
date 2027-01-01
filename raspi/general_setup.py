@@ -6,8 +6,9 @@ Aufbau:
   General Setup
     WLAN-Setup        Status, WLAN ein/aus, Verbindung trennen, Internet testen (Ping 8.8.8.8),
                       Netz suchen, gespeicherte Netze (verbinden/löschen), anderes (verstecktes) Netz
-    WLAN Live View    Web-Anzeige ein/aus, Hotspot für Zuschauer ein/aus, Name des Hotspots, höchste Zahl der
+    Mobile Device     Web-Anzeige ein/aus, Hotspot für Zuschauer ein/aus, Name des Hotspots, höchste Zahl der
                       Zuschauer; der Hinweis zeigt Adresse und Zuschauer
+      Anzeige koppeln QR-Codes fürs WLAN und für die Anzeige, Passwort, neu koppeln
     Zurück
 Drehregler: drehen = wählen, drücken = OK. USB-Tastatur: Pfeile = drehen, Enter = OK, Esc = zurück.
 Kennwörter und Netznamen werden mit texteingabe.TextEditor eingegeben (sichtbar).
@@ -17,6 +18,7 @@ Ansichten im Format von DisplayManager.render_menu ("list", "notice", "textedit"
 
 import time
 
+import qr
 from texteingabe import TextEditor
 from webanzeige import HOTSPOT_IP, MAX_VIEWERS, own_ip
 from wlan import key_mgmt, needs_password
@@ -24,6 +26,7 @@ from wlan import key_mgmt, needs_password
 MENU_TIMEOUT_SEC = 30          # ohne Eingabe schließen (nicht beim Warten auf eine Verbindung)
 EDIT_TIMEOUT_SEC = 120         # ebenso während einer Texteingabe
 MESSAGE_SHOW_SEC = 15          # so lange steht das Ergebnis einer WLAN-Aktion im Hinweis
+QR_TIMEOUT_SEC = 300           # ebenso, während ein QR-Code zu sehen ist
 LIST_ROWS = 5                  # so viele Zeilen passen auf das Display
 LABEL_CHARS = 15               # längere Netznamen werden in Listen gekürzt
 GOOD = "#22dd44"
@@ -75,7 +78,7 @@ class GeneralSetupMenu:
 	def _go(self, screen: str, index: int = 0):
 		self.screen, self.index = screen, index
 		# solange das WLAN-Setup offen ist, nicht automatisch dazwischen verbinden
-		self.wlan.hold_auto = screen not in ("main", "live")
+		self.wlan.hold_auto = screen not in ("main", "live", "pair", "qr_wlan", "qr_display")
 
 	# --- Eingaben ---
 	def update(self, steps: int, pressed: bool):
@@ -85,7 +88,7 @@ class GeneralSetupMenu:
 			self._last_input = now
 		elif self.screen == "wait":
 			self._last_input = now                      # beim Verbinden nicht schließen
-		elif now - self._last_input > (EDIT_TIMEOUT_SEC if self.editor else MENU_TIMEOUT_SEC):
+		elif now - self._last_input > self._timeout():
 			self.close("keine Eingabe")
 			return
 		if self.screen == "wait" and self.wlan.idle:
@@ -98,6 +101,11 @@ class GeneralSetupMenu:
 			if not self.active:
 				break
 			self._key(key)
+
+	def _timeout(self) -> int:
+		if self.screen in ("qr_wlan", "qr_display"):
+			return QR_TIMEOUT_SEC
+		return EDIT_TIMEOUT_SEC if self.editor else MENU_TIMEOUT_SEC
 
 	def _key(self, key: str):
 		if self.editor is not None:
@@ -132,6 +140,10 @@ class GeneralSetupMenu:
 			self.close("Zurück")
 		elif self.screen in ("wlan", "live"):
 			self._go("main")
+		elif self.screen == "pair":
+			self._go("live", 4)
+		elif self.screen in ("qr_wlan", "qr_display"):
+			self._go("pair")
 		elif self.screen in ("result", "wait"):
 			self._go("wlan")
 		elif self.screen == "options":
@@ -146,12 +158,20 @@ class GeneralSetupMenu:
 		st = w.status
 		if self.screen == "main":
 			return [("WLAN-Setup", self._wlan_short(), "wlan"),
-					("WLAN Live View", "Ein" if self.web.enabled else "Aus", "live"), ("Zurück", "", "close")]
+					("Mobile Device", "Ein" if self.web.enabled else "Aus", "live"), ("Zurück", "", "close")]
 		if self.screen == "live":
 			return [("Web-Anzeige", "Ein" if self.web.enabled else "Aus", "web_toggle"),
 					("Hotspot", "Ein" if self.web.hotspot_enabled else "Aus", "hotspot_toggle"),
 					("Name", short(self.web.hotspot_name), "hotspot_name"),
-					("Max. Zuschauer", str(self.web.max_viewers) if self.viewers_edit is None else f"< {self.viewers_edit} >", "web_max"), ("Zurück", "", "main")]
+					("Max. Zuschauer", str(self.web.max_viewers) if self.viewers_edit is None else f"< {self.viewers_edit} >", "web_max"),
+					("Anzeige koppeln", str(self.web.displays), "pair"), ("Zurück", "", "main")]
+		if self.screen == "pair":
+			return [("1. WLAN", "QR-Code", "qr_wlan"), ("2. Anzeige", "QR-Code", "qr_display"),
+					("Passwort", self.web.pair_password, "none"), ("Neu koppeln", "", "pair_ask"), ("Zurück", "", "live_back")]
+		if self.screen == "qr_wlan":
+			return [("", "", "qr_display")]
+		if self.screen == "qr_display":
+			return [("", "", "pair")]
 		if self.screen == "wlan":
 			return [
 				("WLAN", "Ein" if st.get("enabled") else "Aus", "toggle"),
@@ -205,8 +225,16 @@ class GeneralSetupMenu:
 		w = self.wlan
 		if action == "close":
 			self.close("Zurück")
-		elif action in ("main", "wlan", "live"):
+		elif action in ("main", "wlan", "live", "pair", "qr_wlan", "qr_display"):
 			self._go(action)
+		elif action == "live_back":
+			self._go("live", 4)
+		elif action == "pair_ask":
+			self._choose("Alle Anzeigen trennen?", [("Zurück", "back"), ("Ja, neu koppeln", "pair_new")], "pair")
+		elif action == "pair_new":
+			self.web.new_pairing()
+			print("[LOG] Anzeigen: neues Passwort, alle müssen neu gekoppelt werden.")
+			self._go("pair")
 		elif action == "web_toggle":
 			self.web.set_enabled(not self.web.enabled)
 		elif action == "web_max":
@@ -335,6 +363,8 @@ class GeneralSetupMenu:
 		return f"{f'{ip}:{self.web.port}' if ip else 'kein Netz'}   {count}"
 
 	def _hint(self) -> str:
+		if self.screen == "pair" or self.options_title.startswith("Alle Anzeigen") and self.screen == "options":
+			return f"{self.web.displays} Anzeigen verbunden"
 		if self.screen == "live":
 			return self._web_hint()
 		w = self.wlan
@@ -356,6 +386,12 @@ class GeneralSetupMenu:
 		if self.editor is not None:
 			kb = "Tastatur: tippen, Enter = fertig" if self.keyboard.connected else "keine Tastatur angeschlossen"
 			return self.editor.view(kb)
+		if self.screen == "qr_wlan":
+			return ("qr", qr.matrix(qr.wifi_text(self.web.hotspot_name)),
+					("1. WLAN", "", "Mit der", "Kamera", "scannen", "", "Drücken =", "weiter"))
+		if self.screen == "qr_display":
+			return ("qr", qr.matrix(self.web.pair_url()),
+					("2. Anzeige", "", "Im WLAN", "scannen", "", "Drücken =", "fertig"))
 		if self.screen == "wait":
 			if self.wait_for == "ping":
 				return ("notice", "Internet testen", ("Ping an 8.8.8.8", "3 Versuche", "bitte warten ..."), "...")
@@ -378,7 +414,7 @@ class GeneralSetupMenu:
 				lines = ("Nicht verbunden", short(ssid, 18), reason)
 			return ("notice", "WLAN", lines, "OK")
 		rows = self._rows()
-		title = {"main": "General Setup", "wlan": "WLAN-Setup", "live": "WLAN Live View", "scan": "Netz wählen",
+		title = {"main": "General Setup", "wlan": "WLAN-Setup", "live": "Mobile Device", "pair": "Anzeige koppeln", "scan": "Netz wählen",
 				 "saved": "Gespeicherte Netze", "options": self.options_title}.get(self.screen, "")
 		shown = [(text, value, False, GOOD) for text, value, _a in rows]
 		first = max(0, min(self.index - LIST_ROWS // 2, len(shown) - LIST_ROWS))

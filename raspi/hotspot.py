@@ -6,8 +6,8 @@ Den Hotspot selbst betreibt der Dienst kanupolo-hotspot.service (als root, siehe
 mit "setup.sh hotspot", das geht auch bei laufendem Bedienpult). Hier wird nur entschieden, wann er laufen soll. Name und Ein/Aus stehen in WebAnzeige.ini.
 
 Spielende: Die Zuschauer im Hotspot sehen BYE_SEC lang einen Hinweis, dann verlieren sie ihren Platz.
-- Wartet niemand, geht der Hotspot für OFF_SEC aus und trennt alle. Danach kann sich jeder wieder anmelden.
-- Wartet jemand, bleibt der Hotspot an, und die Wartenden rücken nach. Würden auch sie getrennt, kämen manche Handys
+- Ist kein Gerät da, das verbunden bleiben soll, geht der Hotspot für OFF_SEC aus und trennt alle. Danach kann sich jeder wieder anmelden.
+- Wartet jemand oder ist eine Anzeige gekoppelt, bleibt der Hotspot an. Würden auch sie getrennt, kämen manche Handys
   nicht von selbst zurück, und der bisherige Zuschauer hätte den Platz gleich wieder.
 Geht es vor Ablauf wieder in eine Halbzeit (Korrektur am
 Pult), bleibt er an.
@@ -32,7 +32,7 @@ HALVES, PHASE_END = (2, 4), 5       # wie in Bedienpult1.py
 class Hotspot:
 	def __init__(self, controller, web, log=print, clock=time.monotonic, run=None):
 		self.controller = controller
-		self.web = web                  # webanzeige.WebDisplay: enabled, hotspot_enabled, hotspot_name, hotspot_waiting()
+		self.web = web                  # webanzeige.WebDisplay: enabled, hotspot_enabled, hotspot_name, hotspot_waiting(), hotspot_displays()
 		self._log, self._clock = log, clock
 		self._run = run or self._systemctl
 		self._phase = None
@@ -105,11 +105,12 @@ class Hotspot:
 		self._phase = phase
 
 		if self._bye_at is not None and now >= self._bye_at:
-			waiting = self.web.hotspot_waiting()
-			self._bye_at, self._off_until = None, None if waiting else now + OFF_SEC
+			waiting, displays = self.web.hotspot_waiting(), self.web.hotspot_displays()
+			keep = waiting or displays
+			self._bye_at, self._off_until = None, None if keep else now + OFF_SEC
 			self.kicks += 1
-			if waiting and self._applied:
-				self._log(f"[HOTSPOT] Zuschauer getrennt, {waiting} Wartende rücken nach.")
+			if keep and self._applied:
+				self._log(f"[HOTSPOT] Zuschauer getrennt, WLAN bleibt an ({waiting} Wartende, {displays} Anzeigen).")
 		if self._off_until is not None and now >= self._off_until:
 			self._off_until = None
 
