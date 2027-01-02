@@ -4,6 +4,7 @@
 #include "ws2812.pio.h"
 #include "config.hpp"
 #include "matrix.hpp"
+#include "panels.hpp"
 #include "w5500_udp.hpp"
 #include "protocol.hpp"
 #include "siebenSeg.hpp"
@@ -24,10 +25,16 @@ int main() {
     sleep_ms(1000);
     printf("Starte RP2350 Scoreboard...\n");
 
-    // 1. LED-Matrix via PIO0 / State Machine 0 initialisieren
-    LedMatrix matrix(pio0, 0, Config::LED_DATA_PIN);
-    matrix.init();
+    // 1. Bisherige 32x16-Matrix via PIO0 / State Machine 0 (abgeschaltet, siehe config.hpp)
+    static LedMatrix matrix(pio0, 0, Config::LED_DATA_PIN);
+    if (Config::OLD_MATRIX_ENABLED) matrix.init();
     global_matrix_ptr = &matrix;
+
+    // 1b. 32x32-Panels via PIO2: während des Starttests zeigt jedes seine Aufgabe (TL, TR, SL, SR)
+    static Panels panels;
+    panels.init(pio2);
+    panels.showTest();
+    panels.update(to_ms_since_boot(get_absolute_time()));
 
     // 2. PIO1 Programm einmal laden und für Onboard-LED (SM 0) + 7-Segment (SM 1) nutzen
     PIO pio1_block = pio1;
@@ -41,6 +48,8 @@ int main() {
     SiebenSeg_setBrightLevel(Config::DEFAULT_BRIGHT_LEVEL);
     SiebenSeg_runStartupTest();
     SiebenSeg_printAnimation();
+    panels.clear();
+    panels.update(to_ms_since_boot(get_absolute_time()));
     printf("Startup Test abgeschlossen\n");
 
     bool led_state = true;
@@ -84,14 +93,15 @@ int main() {
         SiebenSegTest_poll();   // SIEBENSEG_TEST: Testmuster zeichnen
 #endif
         SiebenSeg_update();     // Farbwechsel-Animation (Timeout) weiterschalten
+        panels.update(now_ms);  // 32x32-Panels: nächstes Bild (Laufschrift läuft auch zwischen den Telegrammen)
 
         // --- Keine gültigen Daten mehr (Pi aus/heruntergefahren, Netz weg): Anzeige aus ---
         if (outputs_on && now_ms - last_frame_ms >= Config::UDP_TIMEOUT_MS) {
-            matrix.clear();
-            matrix.show();
+            if (Config::OLD_MATRIX_ENABLED) { matrix.clear(); matrix.show(); }
+            panels.clear();
             SiebenSeg_clearDisplay();
             outputs_on = false;
-            printf("Seit %lu ms keine UDP-Daten - Matrix und 7-Segment aus\n",
+            printf("Seit %lu ms keine UDP-Daten - alle Anzeigen aus\n",
                    static_cast<unsigned long>(Config::UDP_TIMEOUT_MS));
         }
 
@@ -111,8 +121,8 @@ int main() {
                     printf("Panel-LEDs %s (aktiv=%d vom Pi)\n", last_aktiv ? "EIN" : "AUS", last_aktiv ? 1 : 0);
                 }
                 if (!current_state.aktiv) {
-                    matrix.clear();
-                    matrix.show();
+                    if (Config::OLD_MATRIX_ENABLED) { matrix.clear(); matrix.show(); }
+                    panels.clear();
                     SiebenSeg_clearDisplay();
                     continue;
                 }
@@ -121,13 +131,15 @@ int main() {
                 if (current_state.led_bright != matrix.getBrightLevel() ||
                     current_state.led_bright != SiebenSeg_getBrightLevel()) {
                     matrix.setBrightLevel(current_state.led_bright);
+                    panels.setBrightLevel(current_state.led_bright);
                     SiebenSeg_setBrightLevel(current_state.led_bright);
                     printf("Helligkeit: Stufe %u (Matrix %u/255)\n",
                            current_state.led_bright, matrix.getBrightness());
                 }
 
                 // --- Render Score Board auf Matrix ---
-                matrix.renderScoreboard(current_state);
+                if (Config::OLD_MATRIX_ENABLED) matrix.renderScoreboard(current_state);
+                panels.setState(current_state, last_frame_ms);
 
                 // --- Seven Segment Display: nur die Einerstelle der Sekunden ---
                 // Phase 1 (Vorbereitung) und 3 (Pause): "-" statt Sekunden
@@ -140,14 +152,16 @@ int main() {
                     SiebenSeg_displayDigit(sec_ones);
                 }
 
-                if (LOG_VERBOSE()) printf("OK: Phase %u | %02u:%02u (7Seg Einer=%u, Hell=%u) | Tore %u:%u | HZ=%d | TO=%d | Shot %d%s\n",
+                if (LOG_VERBOSE()) printf("OK: Phase %u | %02u:%02u (7Seg Einer=%u, Hell=%u) | Tore %u:%u | HZ=%d | TO=%d | Shot %d%s | %s %u/%u : %s %u/%u\n",
                        current_state.phase,
                        current_state.minutes, current_state.seconds, sec_ones, current_state.led_bright,
                        current_state.score_left, current_state.score_right,
                        current_state.second_half ? 2 : 1,
                        current_state.timeout ? 1 : 0,
                        (current_state.has_shot && !current_state.shot_off) ? current_state.shot_clock : -1, // -1 = "--"
-                       current_state.shot_running ? " zaehlt" : "");
+                       current_state.shot_running ? " zaehlt" : "",
+                       current_state.name1, current_state.penalty1_1, current_state.penalty1_2,
+                       current_state.name2, current_state.penalty2_1, current_state.penalty2_2);
             } else {
                 printf("Ungueltiges Telegramm verworfen (Len=%zu)\n", len);
             }

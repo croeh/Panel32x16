@@ -9,6 +9,7 @@ Aufbau:
     Mobile Device     Web-Anzeige ein/aus, Hotspot für Zuschauer ein/aus, Name des Hotspots, höchste Zahl der
                       Zuschauer; der Hinweis zeigt Adresse und Zuschauer
       Anzeige koppeln QR-Codes fürs WLAN und für die Anzeige, Passwort, neu koppeln
+    Strafzeiten       auf den LED-Panels: zwei nebeneinander oder nur die kürzere, dafür größer
     Zurück
 Drehregler: drehen = wählen, drücken = OK. USB-Tastatur: Pfeile = drehen, Enter = OK, Esc = zurück.
 Kennwörter und Netznamen werden mit texteingabe.TextEditor eingegeben (sichtbar).
@@ -19,6 +20,7 @@ Ansichten im Format von DisplayManager.render_menu ("list", "notice", "textedit"
 import time
 
 import qr
+import scoreboard_udp as udp
 from texteingabe import TextEditor
 from webanzeige import HOTSPOT_IP, MAX_VIEWERS, own_ip
 from wlan import key_mgmt, needs_password
@@ -158,7 +160,9 @@ class GeneralSetupMenu:
 		st = w.status
 		if self.screen == "main":
 			return [("WLAN-Setup", self._wlan_short(), "wlan"),
-					("Mobile Device", "Ein" if self.web.enabled else "Aus", "live"), ("Zurück", "", "close")]
+					("Mobile Device", "Ein" if self.web.enabled else "Aus", "live"),
+					("Strafzeiten", "2 zugleich" if udp.get_penalty_slots() == 2 else "nur 1", "penalty_slots"),
+					("Zurück", "", "close")]
 		if self.screen == "live":
 			return [("Web-Anzeige", "Ein" if self.web.enabled else "Aus", "web_toggle"),
 					("Hotspot", "Ein" if self.web.hotspot_enabled else "Aus", "hotspot_toggle"),
@@ -227,6 +231,9 @@ class GeneralSetupMenu:
 			self.close("Zurück")
 		elif action in ("main", "wlan", "live", "pair", "qr_wlan", "qr_display"):
 			self._go(action)
+		elif action == "penalty_slots":
+			udp.set_penalty_slots(3 - udp.get_penalty_slots())
+			print(f"[LOG] LED-Panels: {udp.get_penalty_slots()} Strafzeit(en) zugleich.")
 		elif action == "live_back":
 			self._go("live", 4)
 		elif action == "pair_ask":

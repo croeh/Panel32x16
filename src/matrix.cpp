@@ -222,6 +222,8 @@ void LedMatrix::renderScoreboard(const ScoreboardState& state) {
 	// --- 2. Spielstand unten links & unten rechts in Grün (y = 9..15) ---
 	uint8_t left_score  = state.second_half ? state.score_right : state.score_left;
 	uint8_t right_score = state.second_half ? state.score_left  : state.score_right;
+	if (left_score > 9)  left_score  = 9;     // nur eine Stelle Platz
+	if (right_score > 9) right_score = 9;
 	if (no_scores) {
 		left_score  = DIGIT_DASH;
 		right_score = DIGIT_DASH;

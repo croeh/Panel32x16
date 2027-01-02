@@ -3,7 +3,24 @@
 #include "pico/stdlib.h"
 
 namespace Config {
-	// --- Matrix Geometrie & WS2812B ---
+	// --- 32x32-Panels (vier 16x16-Felder), je ein eigener GPIO (pio2, sm 0..3) ---
+	// Alle Picos haben dieselbe Firmware: große Anzeigetafel (7-Segment + Teams) und zwei einzelne Shot Clocks.
+	constexpr uint8_t  PANEL_SIZE      = 32;
+	constexpr uint16_t PANEL_LEDS      = PANEL_SIZE * PANEL_SIZE;
+	constexpr uint     NUM_PANELS      = 4;
+	constexpr uint     PANEL_PINS[NUM_PANELS] = {4, 5, 6, 7};    // Team links, Team rechts, Shot Clock links, rechts
+	constexpr uint32_t PANEL_FRAME_MS  = 50;     // ein Bild alle 50 ms (Senden dauert 31 ms)
+	constexpr uint8_t  NAME_CHARS_MAX        = 30;     // längster Teamname
+	// Laufschrift in 1/100 Pixel je Sekunde: bis 6 Zeichen 4 Pixel/s (am Panel ausgesucht), jedes weitere Zeichen etwas
+	// schneller, höchstens 10 Pixel/s. Das Telegramm kann das Tempo in Prozent verändern.
+	constexpr uint32_t NAME_PACE_BASE  = 400;
+	constexpr uint32_t NAME_PACE_CHAR  = 40;
+	constexpr uint32_t NAME_PACE_MAX   = 1000;
+	constexpr uint8_t  NAME_PACE_CHARS = 6;
+	constexpr uint32_t PENALTY_ZERO_MS = 3000;   // so lange bleibt die 0 einer abgelaufenen Strafzeit stehen
+
+	// --- Bisheriges 32x16-Panel: abgeschaltet, Code bleibt erhalten (true = wieder ansteuern) ---
+	constexpr bool     OLD_MATRIX_ENABLED  = false;
 	constexpr uint16_t MATRIX_WIDTH        = 32;
 	constexpr uint16_t MATRIX_HEIGHT       = 16;
 	constexpr uint16_t NUM_LEDS            = MATRIX_WIDTH * MATRIX_HEIGHT; // 512 LEDs
@@ -68,8 +85,13 @@ namespace Config {
 	// --- Netzwerk / UDP Broadcast ---
 	constexpr uint16_t UDP_LISTEN_PORT = 5005;
 	constexpr uint32_t UDP_TIMEOUT_MS  = 5000; // ohne gültiges Telegramm: Matrix + 7-Segment aus (Herzschlag-LED bleibt)
+	// Drei Picos mit gleicher Firmware im selben Netz: Die MAC-Adresse bekommt ihre letzten drei Byte aus der Seriennummer
+	// des Chips. Die IP-Adresse wird nur zum Anpingen gebraucht (die Telegramme kommen per Broadcast); Brücken nach GND:
+	// keine = .51, ID_PIN_1 = .52, ID_PIN_2 = .53, beide = .54
 	constexpr uint8_t  MAC_ADDR[6]     = {0x02, 0x23, 0x50, 0x00, 0x01, 0x01};
 	constexpr uint8_t  LOCAL_IP[4]     = {192, 168, 1, 51};
+	constexpr uint     ID_PIN_1        = 8;
+	constexpr uint     ID_PIN_2        = 9;
 	constexpr uint8_t  SUBNET_MASK[4]  = {255, 255, 255, 0};
 	constexpr uint8_t  GATEWAY_IP[4]   = {192, 168, 1, 1};
 }

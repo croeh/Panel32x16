@@ -7,19 +7,24 @@ Der Sender haengt nur lesend am Bedienpult-Code: Er holt sich den Spielstand ueb
 snapshot_from_controller(). Am bestehenden Code muss nichts geaendert werden - es kommen nur
 ein Import und eine Startzeile dazu.
 
-Telegramm (ASCII, 40 Byte, ein UDP-Datagramm):
+Telegramm (ASCII, 60 Byte + Teamnamen, ein UDP-Datagramm):
   	"ABABABABAB" |
 	aktiv(1) | mm(2) | ss(2) | timeout(1) | halbzeit(1: 0=Seiten normal, 1=Seiten getauscht) | tore1(2) | tore2(2) |
 	penalty1_1(1) | penalty1_2(1) | penalty2_1(1) | penalty2_2(1) | LED_bright(0-9) | phase(1-5) |
-	shot(2: 00-60 oder "--") | shot_zaehlt(1) | pruefsumme(2 Hex) |
+	shot(2: 00-60 oder "--") | shot_zaehlt(1) |
+	strafe1_1(3) | strafe1_2(3) | strafe2_1(3) | strafe2_2(3) | strafen_zugleich(1) | tempo(3) |
+	laenge1(2) | laenge2(2) | name1(0-30) | name2(0-30) | pruefsumme(2 Hex) |
 	"FFFFFFFF"
 
 timeout: 1 = Countdown steht in einer Halbzeit (Pause/Stopp/Timeout ist dasselbe) -> Uhr am Panel rot
 phase: 1 Vorbereitung, 2 1. Halbzeit, 3 Halbzeitpause (Panel zeigt --:--), 4 2. Halbzeit, 5 Spielende
 halbzeit = Toranzeige getauscht (controller.sides_swapped: per Drehregler in der Pause oder automatisch).
-Pruefsumme = XOR ueber die 20 Nutzdaten-Bytes (aktiv ... shot_zaehlt)
-shot: "--" = Shot Clock aus (RESET bei Restspielzeit <= eingestellter Shot Clock). Der Pico versteht auch das alte Format
-(37 Byte ohne shot); aeltere Firmware (bis v0.10) verwirft das neue - zuerst den Pico flashen.
+strafe: Restsekunden, 000 = keine. strafen_zugleich: 2 = beide nebeneinander, 1 = nur die kuerzere, dafuer groesser
+tempo: Laufschrift in Prozent, 100 = normal (lange Namen laufen am Panel von selbst schneller)
+name: Umlaute nach DIN 66003 ([ = Ä, \\ = Ö, ] = Ü)
+Pruefsumme = XOR ueber alle Nutzdaten-Bytes (aktiv ... name2)
+shot: "--" = Shot Clock aus (RESET bei Restspielzeit <= eingestellter Shot Clock). Der Pico versteht auch die
+aelteren Formate (40 Byte ohne Namen, 37 Byte ohne shot); aeltere Firmware verwirft das neue - zuerst den Pico flashen.
 Takt: 50 ms Start-Pause, senden, 50 ms Pause.
 
 Einbinden in Bedienpult software über::
@@ -34,6 +39,8 @@ ScoreboardController (time_remaining, is_timeout, current_half, score_team1/2, p
 Ziel-IP (oder broadcast) und Port stehen unten in DEFAULT_HOST / DEFAULT_PORT.
 """
 
+import configparser
+import os
 import socket
 import sys
 import threading
@@ -46,6 +53,10 @@ DEFAULT_PORT = 5005
 # Telegramme immer über das Kabel zum Pico senden. Ist zusätzlich ein WLAN im selben Netz verbunden
 # (z. B. Haus-WLAN 192.168.1.x, Route mit Metrik 600 < 700), ginge der Broadcast sonst über wlan0.
 DEFAULT_IFACE = "eth0"
+
+PENALTY_SLOTS = 2        # Panel zeigt zwei Strafzeiten nebeneinander (2) oder nur die kuerzere (1)
+NAME_TEMPO = 100         # Laufschrift in Prozent, 10..199
+NAME_MAX = 30            # laengster Teamname im Telegramm
 
 PREAMBLE = "ABABABABAB"
 POSTFIX = "FFFFFFFF"
@@ -66,7 +77,9 @@ class Snapshot:
 	second_half: bool = False
 	goals1: int = 0
 	goals2: int = 0
-	penalty1_1: int = 0    # Team 1 Hauptstrafe
+	name1: str = ""
+	name2: str = ""
+	penalty1_1: int = 0    # Team 1 Hauptstrafe, Restsekunden
 	penalty1_2: int = 0    # Team 1 Zusatzstrafe
 	penalty2_1: int = 0    # Team 2 Hauptstrafe
 	penalty2_2: int = 0    # Team 2 Zusatzstrafe
@@ -74,6 +87,8 @@ class Snapshot:
 	phase: int = 2         # Spielphase 1..5
 	shot_clock: int | None = None   # Shot Clock in Sekunden, None = "--"
 	shot_running: bool = False      # Shot Clock zaehlt gerade
+	penalty_slots: int = PENALTY_SLOTS
+	name_tempo: int = NAME_TEMPO
 
 
 def _clamp(value, low, high):
@@ -97,6 +112,41 @@ def get_led_bright() -> int:
 		return _GLOBAL_LED_BRIGHT
 
 
+# --- Darstellung der Strafzeiten auf den LED-Panels (General Setup -> Strafzeiten), bleibt in Panel.ini gespeichert ---
+PANEL_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Panel.ini")
+_penalty_slots = None        # None = noch nicht gelesen
+
+
+def get_penalty_slots() -> int:
+	"""2 = zwei Strafzeiten nebeneinander, 1 = nur die kuerzere."""
+	global _penalty_slots
+	if _penalty_slots is None:
+		cfg = configparser.ConfigParser()
+		try:
+			cfg.read(PANEL_FILE, encoding="utf-8-sig")
+		except (configparser.Error, UnicodeDecodeError, OSError) as e:
+			print(f"[UDP] {PANEL_FILE} nicht lesbar ({e}) - Standardwert.")
+		value = cfg.get("Panel", "strafzeiten", fallback="").strip()
+		_penalty_slots = int(value) if value in ("1", "2") else PENALTY_SLOTS
+	return _penalty_slots
+
+
+def set_penalty_slots(count: int):
+	"""Gilt ab dem naechsten Telegramm."""
+	global _penalty_slots
+	_penalty_slots = _clamp(count, 1, 2)
+	tmp = f"{PANEL_FILE}.tmp"
+	try:
+		with open(tmp, "w", encoding="utf-8") as f:
+			f.write("; LED-Panels: 2 = zwei Strafzeiten nebeneinander, 1 = nur die kuerzere, dafuer groesser\n"
+					f"[Panel]\nstrafzeiten = {_penalty_slots}\n")
+			f.flush()
+			os.fsync(f.fileno())
+		os.replace(tmp, PANEL_FILE)
+	except OSError as e:
+		print(f"[UDP] Einstellung nicht gespeichert: {e}")
+
+
 def checksum(payload: str) -> int:
 	"""XOR ueber alle Nutzdaten-Bytes (ANNAHME - an die echte Definition anpassen)."""
 	value = 0
@@ -105,18 +155,28 @@ def checksum(payload: str) -> int:
 	return value
 
 
+def panel_name(name: str) -> str:
+	"""Teamname fuers Panel: Grossbuchstaben, Ziffern, Leerzeichen, Umlaute nach DIN 66003."""
+	text = " ".join(name.upper().split()).translate(str.maketrans("ÄÖÜ", "[\\]"))
+	return "".join(c for c in text if c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789[\\] ")[:NAME_MAX].strip()
+
+
 def build_frame(s: Snapshot) -> bytes:
 	bright = _clamp(s.led_bright, 0, 9)
+	name1, name2 = panel_name(s.name1), panel_name(s.name2)
 	shot = "--" if s.shot_clock is None else f"{_clamp(s.shot_clock, 0, 60):02d}"
 	payload = (
 		f"{int(bool(s.active))}"
 		f"{_clamp(s.minutes, 0, 99):02d}{_clamp(s.seconds, 0, 59):02d}"
 		f"{int(bool(s.timeout))}"
 		f"{int(bool(s.second_half))}"
-		f"{_clamp(s.goals1, 0, 19):02d}{_clamp(s.goals2, 0, 19):02d}"
+		f"{_clamp(s.goals1, 0, 99):02d}{_clamp(s.goals2, 0, 99):02d}"
 		f"{int(bool(s.penalty1_1))}{int(bool(s.penalty1_2))}{int(bool(s.penalty2_1))}{int(bool(s.penalty2_2))}{bright}"
 		f"{_clamp(s.phase, 1, 5)}"
 		f"{shot}{int(bool(s.shot_running))}"
+		+ "".join(f"{_clamp(p, 0, 199):03d}" for p in (s.penalty1_1, s.penalty1_2, s.penalty2_1, s.penalty2_2))
+		+ f"{_clamp(s.penalty_slots, 1, 2)}{_clamp(s.name_tempo, 10, 199):03d}"
+		f"{len(name1):02d}{len(name2):02d}{name1}{name2}"
 	)
 	return f"{PREAMBLE}{payload}{checksum(payload):02X}{POSTFIX}".encode("ascii")
 
@@ -271,10 +331,13 @@ def snapshot_from_controller(controller) -> Snapshot:
 		second_half=bool(getattr(controller, "sides_swapped", phase >= 3)),	# Toranzeige getauscht
 		goals1=controller.score_team1,
 		goals2=controller.score_team2,
-		penalty1_1=0,
-		penalty1_2=0,
-		penalty2_1=0,
-		penalty2_2=0,
+		name1=controller.team_name(1),
+		name2=controller.team_name(2),
+		penalty1_1=controller.penalty_team1_1,
+		penalty1_2=controller.penalty_team1_2,
+		penalty2_1=controller.penalty_team2_1,
+		penalty2_2=controller.penalty_team2_2,
+		penalty_slots=get_penalty_slots(),
 		led_bright=get_led_bright(),
 		phase=phase,
 		shot_clock=None if getattr(controller, "shot_off", True) else controller.shot_clock,

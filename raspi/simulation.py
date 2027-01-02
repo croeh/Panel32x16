@@ -146,8 +146,8 @@ class SimulationRunner:
 				c.goal_team2()
 			if "score" in ev and ":" in str(ev["score"]):
 				s1, s2 = map(int, str(ev["score"]).split(":"))
-				c.score_team1 = min(19, s1)
-				c.score_team2 = min(19, s2)
+				c.score_team1 = min(99, s1)
+				c.score_team2 = min(99, s2)
 				print(f"[SIM] Spielstand laut Event auf {c.score_team1}:{c.score_team2} gesetzt.")
 
 		elif action == "TIMEOUT":

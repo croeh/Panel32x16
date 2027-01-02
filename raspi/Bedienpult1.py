@@ -211,9 +211,9 @@ class ButtonPanel:
 		self.bus_ok = True           # False = Expander antwortet unplausibel (I2C-Bus gestört)
 		self.last_fault_msg = 0.0
 		self.last_reinit = 0.0
+		self.down_since = {}         # key -> Zeitpunkt des Drückens (solange gedrückt)
 		self.last_ports = self.read_ports() or {a: 0xFF for a in self.index}
 		self.candidate = dict(self.last_ports)  # Entprellung: neuer Zustand muss zweimal gleich gelesen werden
-		self.down_since = {}         # key -> Zeitpunkt des Drückens (solange gedrückt)
 		self.led_out = {}            # addr -> zuletzt geschriebener Port-B-Wert
 		self.set_leds({})
 
@@ -225,6 +225,9 @@ class ButtonPanel:
 			for a, i in self.index.items():
 				if self.mcp.bus.read_byte_data(a, MCP23017Controller.IODIRA) != 0xFF:
 					raise OSError(f"0x{a:02X}: IODIRA unplausibel")
+				# Nach einem Reset (Strom kurz weg) fehlen die Pull-ups: offene Eingänge sähen wie Tastendrücke aus
+				if self.mcp.bus.read_byte_data(a, MCP23017Controller.GPPUA) != 0xFF:
+					raise OSError(f"0x{a:02X}: Einstellungen verloren")
 				ports[a] = self.mcp.bus.read_byte_data(a, MCP23017Controller.GPIOA)
 		except Exception as e:
 			self._fault(e)
@@ -255,8 +258,12 @@ class ButtonPanel:
 	def poll(self) -> set:
 		"""Neu gedrückte Taster seit dem letzten Aufruf (Taster schalten gegen GND).
 		Ein neuer Zustand zählt erst, wenn er zweimal hintereinander gleich gelesen wurde."""
+		was_ok = self.bus_ok
 		ports = self.read_ports()
 		if ports is None:
+			return set()
+		if not was_ok:               # nach einer Störung neu beginnen, nichts davon ist ein Tastendruck
+			self.last_ports = self.candidate = ports
 			return set()
 		if ports != self.candidate:
 			self.candidate = ports
@@ -1376,14 +1383,14 @@ class ScoreboardController:
 		print("[LOG] Spielzeit läuft." if self.is_running else "[LOG] Timeout: Spielzeit angehalten.")
 
 	def goal_team1(self):
-		"""Erhöht den Torzähler für Mannschaft 1 (Max 19)[cite: 7, 8]."""
-		if self.score_team1 < 19:
+		"""Erhöht den Torzähler für Mannschaft 1 (Max 99)[cite: 7, 8]."""
+		if self.score_team1 < 99:
 			self.score_team1 += 1
 			print(f"[LOG] Tor Team 1! Neuer Stand: {self.score_team1}:{self.score_team2}")
 
 	def goal_team2(self):
-		"""Erhöht den Torzähler für Mannschaft 2 (Max 19)[cite: 7, 8]."""
-		if self.score_team2 < 19:
+		"""Erhöht den Torzähler für Mannschaft 2 (Max 99)[cite: 7, 8]."""
+		if self.score_team2 < 99:
 			self.score_team2 += 1
 			print(f"[LOG] Tor Team 2! Neuer Stand: {self.score_team1}:{self.score_team2}")
 
